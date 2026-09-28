@@ -1,9 +1,9 @@
 {
-  "versionName": "3.2.3",
-  "versionCode": 90,
-  "releaseTitle": "MusicDeck v3.2.3 Hotfix",
-  "releaseNotes": "Reverted experimental custom color picker implementation. Restored default contrast behavior for the Equalizer card icon to resolve visibility issues on bright primary themes. Stabilized theme persistence logic.",
-  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.2.3/MusicDeck-v3.2.3.apk",
+  "versionName": "3.2.4",
+  "versionCode": 91,
+  "releaseTitle": "MusicDeck v3.2.4 UI Polish",
+  "releaseNotes": "Cleaned up orphaned custom color UI fragments. Simplified Earbud Smart Shuffle description in settings.",
+  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.2.4/MusicDeck-v3.2.4.apk",
   "apkSize": 7301696,
-  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.2.3"
+  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.2.4"
 }
