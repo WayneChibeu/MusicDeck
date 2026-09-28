@@ -693,8 +693,15 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
                     if (now - lastTapTime < 450 && Math.abs(event.x - lastTapX) < 120 * density && Math.abs(event.y - lastTapY) < 120 * density) {
                         consecutiveTapCount++
                         if (consecutiveTapCount >= 2) {
-                            triggerDoubleTapFavorite()
-                            consecutiveTapCount = 0
+                            val viewWidth = v.width.toFloat()
+                            if (event.x < viewWidth * 0.35f) {
+                                handleCumulativeSeek(isForward = false)
+                            } else if (event.x > viewWidth * 0.65f) {
+                                handleCumulativeSeek(isForward = true)
+                            } else {
+                                triggerDoubleTapFavorite()
+                                consecutiveTapCount = 0 // Only reset count for favorite
+                            }
                         }
                     } else {
                         consecutiveTapCount = 1
@@ -917,14 +924,14 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
             lastSeekIsForward = isForward
         }
 
-        accumulatedSeekSeconds += 5
+        accumulatedSeekSeconds += 10
 
         val current = player.currentPosition
         val duration = player.duration
         val target = if (isForward) {
-            if (duration > 0) (current + 5000).coerceAtMost(duration) else current + 5000
+            if (duration > 0) (current + 10000).coerceAtMost(duration) else current + 10000
         } else {
-            (current - 5000).coerceAtLeast(0L)
+            (current - 10000).coerceAtLeast(0L)
         }
         player.seekTo(target)
         com.wayne.musicdeck.utils.HapticManager.performSpringClick(requireContext())
@@ -1085,39 +1092,33 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
 
     private fun updateAlbumArtPlaybackScale(isPlaying: Boolean, animate: Boolean = true) {
         val binding = _binding ?: return
-        val targetScale = if (isPlaying) 1.0f else 0.92f
 
-        if (targetPlaybackScale == targetScale && animate) return
-        targetPlaybackScale = targetScale
-
+        // Maintain 1.0f scale as requested (removed shrink-on-pause behavior)
         if (animate && binding.artContainer.isAttachedToWindow) {
             binding.artContainer.animate().cancel()
-
-            val duration = if (isPlaying) 400L else 320L
-            val interpolator = if (isPlaying) {
-                // Fluid pop-up bounce on play
-                android.view.animation.OvershootInterpolator(1.18f)
-            } else {
-                // Gentle deceleration curve on pause/shrink
-                android.view.animation.DecelerateInterpolator(1.6f)
-            }
-
             binding.artContainer.animate()
-                .scaleX(targetScale)
-                .scaleY(targetScale)
-                .setDuration(duration)
-                .setInterpolator(interpolator)
-                .withLayer() // Render on GPU hardware layer to prevent frame drops
+                .scaleX(1.0f)
+                .scaleY(1.0f)
+                .setDuration(300L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.2f))
+                .withLayer()
                 .withEndAction {
                     if (isPlaying && viewModel.mediaController.value?.isPlaying == true) {
                         startBreathingAnimation()
+                    } else {
+                        stopBreathingAnimation()
                     }
                 }
                 .start()
         } else {
             binding.artContainer.animate().cancel()
-            binding.artContainer.scaleX = targetScale
-            binding.artContainer.scaleY = targetScale
+            binding.artContainer.scaleX = 1.0f
+            binding.artContainer.scaleY = 1.0f
+            if (isPlaying && viewModel.mediaController.value?.isPlaying == true) {
+                startBreathingAnimation()
+            } else {
+                stopBreathingAnimation()
+            }
         }
     }
 
@@ -1219,15 +1220,18 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
         val targetMediaItem = player.getMediaItemAt(targetIndex)
         loadIncomingArt(targetMediaItem)
 
-        // Pre-emptively seek player so audio decoding and buffering start with zero latency!
-        if (isNext) {
-            player.seekToNext()
-        } else {
-            player.seekToPrevious()
-        }
-        player.play()
-
         val viewWidth = if (artView.width > 0) artView.width.toFloat() else 600f
+
+        // Delay the heavy media player buffering by a few frames to prevent UI freeze/jank 
+        // at the start of the swipe animation.
+        artView.postDelayed({
+            if (isNext) {
+                player.seekToNext()
+            } else {
+                player.seekToPrevious()
+            }
+            player.play()
+        }, 150)
         val exitX = if (isNext) -viewWidth * 1.05f else viewWidth * 1.05f
         val enterStartX = if (isNext) viewWidth * 1.05f else -viewWidth * 1.05f
 
@@ -1239,15 +1243,15 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
         incomingView.alpha = 0.7f
         incomingView.visibility = View.VISIBLE
 
-        // Simultaneously animate current art out of view with snappy 200ms timing
+        // Smooth out the animation transition as requested
         artView.animate()
             .translationX(exitX)
             .rotation(if (isNext) -6f else 6f)
-            .scaleX(0.92f)
-            .scaleY(0.92f)
-            .alpha(0.3f)
-            .setDuration(200)
-            .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f))
+            .scaleX(0.95f)
+            .scaleY(0.95f)
+            .alpha(0.0f)
+            .setDuration(350)
+            .setInterpolator(androidx.interpolator.view.animation.FastOutSlowInInterpolator())
             .start()
 
         // And animate incoming art onto center stage with snappy 210ms timing
@@ -1257,8 +1261,8 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
             .scaleX(1f)
             .scaleY(1f)
             .alpha(1f)
-            .setDuration(210)
-            .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f))
+            .setDuration(350)
+            .setInterpolator(androidx.interpolator.view.animation.FastOutSlowInInterpolator())
             .withEndAction {
                 // Transfer loaded drawable to primary view seamlessly
                 if (incomingView.drawable != null) {
@@ -1422,19 +1426,20 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
                     showModeFeedbackPill("Repeat Off")
                 }
                 1 -> {
-                    player.repeatMode = Player.REPEAT_MODE_ONE
+                    player.repeatMode = Player.REPEAT_MODE_ALL
                     player.shuffleModeEnabled = false
-                    showModeFeedbackPill("Single Loop")
+                    showModeFeedbackPill("Repeat All")
                 }
                 2 -> {
+                    player.repeatMode = Player.REPEAT_MODE_ONE
+                    player.shuffleModeEnabled = false
+                    showModeFeedbackPill("Repeat One")
+                }
+                3 -> {
+                    // Setting REPEAT_MODE_ALL + shuffleModeEnabled = true makes it an infinite shuffle loop
                     player.repeatMode = Player.REPEAT_MODE_ALL
                     player.shuffleModeEnabled = true
                     showModeFeedbackPill("Shuffle")
-                }
-                3 -> {
-                    player.repeatMode = Player.REPEAT_MODE_ALL
-                    player.shuffleModeEnabled = false
-                    showModeFeedbackPill("Playlist Loop")
                 }
             }
             updatePlaybackModeIcon()
@@ -1510,9 +1515,9 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
 
         // Determine initial playback mode
         playbackMode = when {
-            player.repeatMode == Player.REPEAT_MODE_ONE -> 1
-            player.shuffleModeEnabled -> 2
-            player.repeatMode == Player.REPEAT_MODE_ALL -> 3
+            player.shuffleModeEnabled -> 3
+            player.repeatMode == Player.REPEAT_MODE_ONE -> 2
+            player.repeatMode == Player.REPEAT_MODE_ALL -> 1
             else -> 0
         }
 
@@ -1558,9 +1563,9 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
             if (_binding == null) return
             val player = viewModel.mediaController.value ?: return
             playbackMode = when {
-                player.repeatMode == Player.REPEAT_MODE_ONE -> 1
-                shuffleModeEnabled -> 2
-                player.repeatMode == Player.REPEAT_MODE_ALL -> 3
+                shuffleModeEnabled -> 3
+                player.repeatMode == Player.REPEAT_MODE_ONE -> 2
+                player.repeatMode == Player.REPEAT_MODE_ALL -> 1
                 else -> 0
             }
             updatePlaybackModeIcon()
@@ -1569,9 +1574,9 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
             if (_binding == null) return
             val player = viewModel.mediaController.value ?: return
             playbackMode = when {
-                repeatMode == Player.REPEAT_MODE_ONE -> 1
-                player.shuffleModeEnabled -> 2
-                repeatMode == Player.REPEAT_MODE_ALL -> 3
+                player.shuffleModeEnabled -> 3
+                repeatMode == Player.REPEAT_MODE_ONE -> 2
+                repeatMode == Player.REPEAT_MODE_ALL -> 1
                 else -> 0
             }
             updatePlaybackModeIcon()
@@ -1870,9 +1875,9 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
         if (_binding == null) return
         
         val icon = when (playbackMode) {
-            1 -> R.drawable.ic_repeat_one
-            2 -> R.drawable.ic_shuffle_on
-            3 -> R.drawable.ic_repeat_all
+            1 -> R.drawable.ic_repeat_all
+            2 -> R.drawable.ic_repeat_one
+            3 -> R.drawable.ic_shuffle_on
             else -> R.drawable.ic_repeat_off
         }
         binding.btnRepeat.setImageResource(icon)
@@ -1898,52 +1903,9 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
         binding.btnRepeat.imageTintList = android.content.res.ColorStateList.valueOf(tintColor)
     }
 
-    private var modePillDismissRunnable: Runnable? = null
-
     private fun showModeFeedbackPill(text: String) {
-        val b = _binding ?: return
-        b.tvModeFeedbackText.text = text
-        val accentColor = com.google.android.material.color.MaterialColors.getColor(
-            b.root.context,
-            com.google.android.material.R.attr.colorPrimary,
-            android.graphics.Color.parseColor("#FF3B30")
-        )
-        b.ivModeFeedbackIcon.backgroundTintList = android.content.res.ColorStateList.valueOf(accentColor)
-        modePillDismissRunnable?.let { b.layoutModeFeedbackPill.removeCallbacks(it) }
-
-        b.layoutModeFeedbackPill.apply {
-            animate().cancel()
-            alpha = 0f
-            scaleX = 0.85f
-            scaleY = 0.85f
-            visibility = View.VISIBLE
-
-            animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(200)
-                .setInterpolator(android.view.animation.OvershootInterpolator(1.2f))
-                .start()
-        }
-
-        modePillDismissRunnable = Runnable {
-            _binding?.layoutModeFeedbackPill?.let { pill ->
-                pill.animate()
-                    .alpha(0f)
-                    .scaleX(0.9f)
-                    .scaleY(0.9f)
-                    .setDuration(220)
-                    .withEndAction {
-                        if (_binding != null) {
-                            pill.visibility = View.GONE
-                        }
-                    }
-                    .start()
-            }
-        }.also {
-            b.layoutModeFeedbackPill.postDelayed(it, 1500)
-        }
+        val ctx = context ?: return
+        android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun formatTime(ms: Long): String {
@@ -1961,8 +1923,6 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
         _binding?.toggleWrapper?.animate()?.cancel()
         _binding?.lyricsDimmer?.animate()?.cancel()
         _binding?.scrollTimestampContainer?.animate()?.cancel()
-        modePillDismissRunnable?.let { _binding?.layoutModeFeedbackPill?.removeCallbacks(it) }
-        _binding?.layoutModeFeedbackPill?.animate()?.cancel()
         
         // Stop breathing animation
         stopBreathingAnimation()

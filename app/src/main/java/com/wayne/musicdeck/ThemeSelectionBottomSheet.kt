@@ -71,7 +71,6 @@ class ThemeSelectionBottomSheet : BottomSheetDialogFragment() {
         val current = ThemeHelper.getTheme(requireContext())
         if (current != theme) {
             ThemeHelper.saveTheme(requireContext(), theme)
-            // Recreate activity to apply theme smoothly
             requireActivity().recreate()
         }
         dismiss()

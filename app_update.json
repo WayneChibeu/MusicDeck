@@ -1,9 +1,9 @@
 {
-  "versionName": "3.2.2",
-  "versionCode": 89,
-  "releaseTitle": "MusicDeck v3.2.2 - Symmetrical Mode Vectors, MusicDeck Logo HUD & Butter-Smooth Playback Transitions",
-  "releaseNotes": "Refines loop and shuffle vectors with balanced symmetrical geometry, incorporates the official MusicDeck turntable logo onto in-app feedback badges, and eliminates pause/play scale latency with seamless 120 FPS pop-up dynamics.",
-  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.2.2/MusicDeck-v3.2.2.apk",
+  "versionName": "3.2.3",
+  "versionCode": 90,
+  "releaseTitle": "MusicDeck v3.2.3 Hotfix",
+  "releaseNotes": "Reverted experimental custom color picker implementation. Restored default contrast behavior for the Equalizer card icon to resolve visibility issues on bright primary themes. Stabilized theme persistence logic.",
+  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.2.3/MusicDeck-v3.2.3.apk",
   "apkSize": 7301696,
-  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.2.2"
+  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.2.3"
 }
