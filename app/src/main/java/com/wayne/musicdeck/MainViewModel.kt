@@ -96,26 +96,46 @@ class MainViewModel(
             loadSongs()
         }
     }
+    private var contentObserverRegistered = false
 
-    init {
-        // Only load if permissions are likely granted (checked in Activity, but safe guard here)
-        val hasPermission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+    private fun hasStoragePermission(): Boolean {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             androidx.core.content.ContextCompat.checkSelfPermission(application, android.Manifest.permission.READ_MEDIA_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
         } else {
             androidx.core.content.ContextCompat.checkSelfPermission(application, android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
         }
+    }
 
-        if (hasPermission) {
+    private fun registerContentObserverIfPermitted() {
+        if (contentObserverRegistered || !hasStoragePermission()) return
+        try {
+            application.contentResolver.registerContentObserver(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                true,
+                contentObserver
+            )
+            contentObserverRegistered = true
+        } catch (e: Exception) {
+            Log.e("MainViewModel", "Failed to register observer: ${e.message}")
+        }
+    }
+
+    /** Call when storage permission is granted so MediaStore changes are observed. */
+    fun onStoragePermissionGranted() {
+        registerContentObserverIfPermitted()
+        loadSongs()
+    }
+
+    /** Call from Activity onResume to cover grants made in system settings. */
+    fun ensureContentObserverRegistered() {
+        registerContentObserverIfPermitted()
+    }
+
+    init {
+        // Only load if permissions are likely granted (checked in Activity, but safe guard here)
+        if (hasStoragePermission()) {
+            registerContentObserverIfPermitted()
             loadSongs()
-            try {
-                application.contentResolver.registerContentObserver(
-                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    true,
-                    contentObserver
-                )
-            } catch (e: Exception) {
-                Log.e("MainViewModel", "Failed to register observer: ${e.message}")
-            }
         }
         
         viewModelScope.launch {
@@ -386,6 +406,7 @@ class MainViewModel(
     private var originalSongs = listOf<Song>()
 
     fun loadSongs() {
+        registerContentObserverIfPermitted()
         viewModelScope.launch {
             loadSongsInternal()
         }
@@ -1440,7 +1461,10 @@ class MainViewModel(
     }
     
     override fun onCleared() {
-        application.contentResolver.unregisterContentObserver(contentObserver)
+        if (contentObserverRegistered) {
+            application.contentResolver.unregisterContentObserver(contentObserver)
+            contentObserverRegistered = false
+        }
         super.onCleared()
         controllerFuture?.let {
             MediaController.releaseFuture(it)
@@ -1536,8 +1560,7 @@ class MainViewModel(
                     if (embeddedLines.isNotEmpty()) {
                         android.util.Log.d("LyricsSys", "Loaded embedded tag lyrics (${embeddedLines.size} lines)")
                         _lyrics.postValue(embeddedLines)
-                        val isSynced = embeddedLines.zipWithNext().any { (a, b) -> b.timeMs - a.timeMs != 3000L } ||
-                            (embeddedLines.firstOrNull()?.timeMs ?: 0L) > 0L
+                        val isSynced = embeddedLines.any { it.timeMs > 0 }
                         _lyricsStatus.postValue(LyricsStatus.Success(isSynced))
                         return@launch
                     }
@@ -1628,7 +1651,7 @@ class MainViewModel(
     
     // --- Helpers for Menu / Manual Fetch ---
     
-    fun hasLyrics(filePath: String): Boolean {
+    suspend fun hasLyrics(filePath: String): Boolean {
         return lyricsRepository.hasLyrics(filePath)
     }
     

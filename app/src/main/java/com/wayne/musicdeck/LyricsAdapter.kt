@@ -54,6 +54,17 @@ class LyricsAdapter : RecyclerView.Adapter<LyricsAdapter.LyricViewHolder>() {
     fun updateTime(timeMs: Long): Int {
         if (lyrics.isEmpty()) return -1
 
+        // Plain/unsynced lyrics have no real timestamps; do not highlight lines
+        if (lyrics.all { it.timeMs == 0L }) {
+            if (activeLineIndex != -1) {
+                val oldIndex = activeLineIndex
+                activeLineIndex = -1
+                if (oldIndex in lyrics.indices) notifyItemChanged(oldIndex)
+                return activeLineIndex
+            }
+            return -1
+        }
+
         // Find the line that corresponds to current time
         // Use lastOrNull matching the condition
         var newIndex = -1

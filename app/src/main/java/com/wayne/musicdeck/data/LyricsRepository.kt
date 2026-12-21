@@ -3,6 +3,8 @@ package com.wayne.musicdeck.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class LyricsRepository(private val context: Context) {
@@ -39,9 +41,9 @@ class LyricsRepository(private val context: Context) {
     /**
      * Check if a song has lyrics (checks internal cache AND local storage side-by-side)
      */
-    fun hasLyrics(filePath: String): Boolean {
-        if (prefs.contains(filePath)) return true
-        return findLocalLrcFile(filePath) != null
+    suspend fun hasLyrics(filePath: String): Boolean = withContext(Dispatchers.IO) {
+        if (prefs.contains(filePath)) return@withContext true
+        findLocalLrcFile(filePath) != null
     }
 
     /**
@@ -95,24 +97,26 @@ class LyricsRepository(private val context: Context) {
         )) {
             is LyricsResult.Success -> {
                 try {
-                    // Save lyrics to internal storage
-                    val fileName = "lyrics_${songId}.lrc"
-                    val file = File(context.filesDir, fileName)
-                    
-                    if (result.isSynced) {
-                        // Already in LRC format, save directly
-                        file.writeText(result.lyrics)
-                    } else {
-                        // Convert plain text to simple display format
-                        // Plain lyrics don't have timestamps, but we can still display them
-                        val formattedLyrics = result.lyrics.lines()
-                            .filter { it.isNotBlank() }
-                            .joinToString("\n") { "[00:00.00]$it" }
-                        file.writeText(formattedLyrics)
+                    withContext(Dispatchers.IO) {
+                        // Save lyrics to internal storage
+                        val fileName = "lyrics_${songId}.lrc"
+                        val file = File(context.filesDir, fileName)
+                        
+                        if (result.isSynced) {
+                            // Already in LRC format, save directly
+                            file.writeText(result.lyrics)
+                        } else {
+                            // Convert plain text to simple display format
+                            // Plain lyrics don't have timestamps, but we can still display them
+                            val formattedLyrics = result.lyrics.lines()
+                                .filter { it.isNotBlank() }
+                                .joinToString("\n") { "[00:00.00]$it" }
+                            file.writeText(formattedLyrics)
+                        }
+                        
+                        // Save path to prefs
+                        saveLyricPath(filePath, file.absolutePath)
                     }
-                    
-                    // Save path to prefs
-                    saveLyricPath(filePath, file.absolutePath)
                     
                     Log.d(TAG, "Lyrics saved successfully (synced: ${result.isSynced})")
                     FetchResult.Success(isSynced = result.isSynced)
@@ -144,11 +148,11 @@ class LyricsRepository(private val context: Context) {
     /**
      * Parse .lrc file and return list of lyric lines with timestamps
      */
-    fun parseLrcFile(filePath: String): List<LyricLine> {
+    suspend fun parseLrcFile(filePath: String): List<LyricLine> = withContext(Dispatchers.IO) {
         val file = File(filePath)
-        if (!file.exists()) return emptyList()
+        if (!file.exists()) return@withContext emptyList()
 
-        return try {
+        try {
             parseLrcLines(file.readLines())
         } catch (e: Exception) {
             e.printStackTrace()
@@ -161,34 +165,54 @@ class LyricsRepository(private val context: Context) {
      */
     fun parseLrcLines(rawLines: List<String>): List<LyricLine> {
         val lyrics = mutableListOf<LyricLine>()
-        val regex = "\\[(\\d{1,2}):(\\d{2})[.:](\\d{2,3})\\](.*)".toRegex()
+        val timeTagRegex = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]")
+        val offsetRegex = Regex("\\[offset\\s*:\\s*([+-]?\\d+)\\]", RegexOption.IGNORE_CASE)
 
         try {
+            // [offset:±ms] adjusts every timestamp in the file
+            var offsetMs = 0L
             rawLines.forEach { line ->
-                val match = regex.find(line)
-                if (match != null) {
-                    val minutes = match.groupValues[1].toLongOrNull() ?: 0
-                    val seconds = match.groupValues[2].toLongOrNull() ?: 0
-                    val fraction = match.groupValues[3]
-                    val text = match.groupValues[4].trim()
-
-                    val fractionMs = when (fraction.length) {
-                        2 -> fraction.toLongOrNull()?.times(10) ?: 0
-                        3 -> fraction.toLongOrNull() ?: 0
-                        else -> fraction.toLongOrNull() ?: 0
-                    }
-
-                    val timeMs = (minutes * 60 + seconds) * 1000 + fractionMs
-                    lyrics.add(LyricLine(timeMs, text))
+                offsetRegex.find(line)?.let { match ->
+                    offsetMs = match.groupValues[1].toLongOrNull() ?: 0L
                 }
             }
 
-            // If no timed lyrics found, load as plain text
-            if (lyrics.isEmpty() && rawLines.isNotEmpty()) {
-                var timeOffset = 0L
+            rawLines.forEach { line ->
+                var rest = line.trimStart()
+                val timestamps = mutableListOf<Long>()
+
+                // Support multiple leading timestamps, e.g. [00:10.00][01:20.00]Chorus
+                while (true) {
+                    val match = timeTagRegex.find(rest) ?: break
+                    if (match.range.first != 0) break
+
+                    val minutes = match.groupValues[1].toLongOrNull() ?: 0L
+                    val seconds = match.groupValues[2].toLongOrNull() ?: 0L
+                    val fraction = match.groupValues[3]
+                    val fractionMs = when (fraction.length) {
+                        1 -> (fraction.toLongOrNull() ?: 0L) * 100
+                        2 -> (fraction.toLongOrNull() ?: 0L) * 10
+                        3 -> fraction.toLongOrNull() ?: 0L
+                        else -> 0L
+                    }
+
+                    timestamps.add((minutes * 60 + seconds) * 1000 + fractionMs)
+                    rest = rest.substring(match.range.last + 1)
+                }
+
+                if (timestamps.isNotEmpty()) {
+                    val text = rest.trim()
+                    timestamps.forEach { baseTime ->
+                        val timeMs = (baseTime + offsetMs).coerceAtLeast(0L)
+                        lyrics.add(LyricLine(timeMs, text))
+                    }
+                }
+            }
+
+            // If no timed lyrics found, keep plain text unsynced (timeMs = 0)
+            if (lyrics.isEmpty()) {
                 rawLines.filter { it.isNotBlank() && !it.trimStart().startsWith("[") }.forEach { text ->
-                    lyrics.add(LyricLine(timeOffset, text.trim()))
-                    timeOffset += 3000
+                    lyrics.add(LyricLine(0L, text.trim()))
                 }
             }
         } catch (e: Exception) {

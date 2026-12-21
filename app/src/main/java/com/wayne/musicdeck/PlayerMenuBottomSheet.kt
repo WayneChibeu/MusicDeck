@@ -10,7 +10,9 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
 import com.wayne.musicdeck.utils.DeckToast
+import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.android.ext.android.inject
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -83,11 +85,15 @@ class PlayerMenuBottomSheet : BottomSheetDialogFragment() {
         val isMetered = com.wayne.musicdeck.utils.NetworkUtils.isOnMeteredNetwork(requireContext())
         iconMeteredLyrics?.visibility = if (isMetered) View.VISIBLE else View.GONE
         
-        // Update label based on whether song already has lyrics
+        // Update label based on whether song already has lyrics (off the main thread)
         val currentPath = viewModel.mediaController.value?.currentMediaItem?.mediaId
-        val hasLyrics = currentPath?.let { viewModel.hasLyrics(it) } ?: false
-        if (hasLyrics) {
-            tvFetchLyricsLabel.text = "Re-fetch Lyrics"
+        if (currentPath != null) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val hasLyrics = viewModel.hasLyrics(currentPath)
+                if (isAdded) {
+                    tvFetchLyricsLabel.text = if (hasLyrics) "Re-fetch Lyrics" else "Fetch Lyrics"
+                }
+            }
         }
         
         val performLyricsFetch: (Song) -> Unit = { song ->

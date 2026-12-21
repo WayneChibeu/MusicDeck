@@ -129,20 +129,27 @@ class FloatingLyricService : Service() {
         if (path == currentSongPath) return
         currentSongPath = path
 
-        // Load lyrics for the new song
-        val lrcPath = lyricsRepository.getLyricPath(path)
-            ?: lyricsRepository.findLocalLrcFile(path)
+        // Load lyrics off the main thread
+        serviceScope.launch {
+            val lrcPath = withContext(Dispatchers.IO) {
+                lyricsRepository.getLyricPath(path)
+                    ?: lyricsRepository.findLocalLrcFile(path)
+            }
+            if (currentSongPath != path) return@launch
 
-        if (lrcPath != null) {
-            currentLyrics = lyricsRepository.parseLrcFile(lrcPath)
-            Log.d(TAG, "Loaded ${currentLyrics.size} lyric lines for: $path")
-        } else {
-            currentLyrics = emptyList()
-            tvFloatingLyric?.text = mediaItem.mediaMetadata?.title?.toString() ?: "♫"
-        }
+            if (lrcPath != null) {
+                val lines = lyricsRepository.parseLrcFile(lrcPath)
+                if (currentSongPath != path) return@launch
+                currentLyrics = lines
+                Log.d(TAG, "Loaded ${currentLyrics.size} lyric lines for: $path")
+            } else {
+                currentLyrics = emptyList()
+                tvFloatingLyric?.text = mediaItem.mediaMetadata?.title?.toString() ?: "♫"
+            }
 
-        if (mediaController?.isPlaying == true) {
-            startLyricSync()
+            if (mediaController?.isPlaying == true) {
+                startLyricSync()
+            }
         }
     }
 

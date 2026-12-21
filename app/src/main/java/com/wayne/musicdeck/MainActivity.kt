@@ -231,6 +231,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Notification permission launcher (Android 13+)
+    private val notificationPermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
     // Shake to Shuffle motion sensor detector
     private var shakeDetector: com.wayne.musicdeck.utils.ShakeDetector? = null
 
@@ -1525,6 +1530,14 @@ class MainActivity : AppCompatActivity() {
         return list
     }
 
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     private fun setupPermissions() {
         val permission = if (Build.VERSION.SDK_INT >= 33) {
             Manifest.permission.READ_MEDIA_AUDIO
@@ -1537,6 +1550,7 @@ class MainActivity : AppCompatActivity() {
             binding.permissionContainer.visibility = View.GONE
             binding.recyclerView.visibility = View.VISIBLE
             viewModel.loadSongs()
+            requestNotificationPermissionIfNeeded()
         } else {
             // Permission Needed
             binding.permissionContainer.visibility = View.VISIBLE
@@ -1556,10 +1570,11 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         
         if (requestCode == 101 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            // Permission was just granted - load songs immediately
+            // Permission was just granted - load songs immediately and register the observer
             binding.permissionContainer.visibility = View.GONE
             binding.recyclerView.visibility = View.VISIBLE
-            viewModel.loadSongs()
+            viewModel.onStoragePermissionGranted()
+            requestNotificationPermissionIfNeeded()
             android.widget.Toast.makeText(this, "Loading your music...", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -1978,6 +1993,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         shakeDetector?.start()
+        viewModel.ensureContentObserverRegistered()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

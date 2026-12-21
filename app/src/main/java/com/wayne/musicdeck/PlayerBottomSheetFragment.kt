@@ -301,10 +301,11 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
             }
         }
         
-        // Tap-to-Seek logic for Lyrics
+        // Tap-to-Seek logic for Lyrics (only for synced lyrics)
         lyricsAdapter.onItemClickListener = { line ->
             val player = viewModel.mediaController.value
-            if (player != null) {
+            val isSynced = (viewModel.lyricsStatus.value as? MainViewModel.LyricsStatus.Success)?.isSynced == true
+            if (player != null && isSynced) {
                 player.seekTo(line.timeMs)
                 binding.rvLyrics.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             }
