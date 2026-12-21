@@ -4,6 +4,12 @@ plugins {
     id 'com.google.devtools.ksp' version '1.9.24-1.0.20'
 }
 
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
 android {
     namespace 'com.wayne.musicdeck'
     compileSdk 34
@@ -13,8 +19,8 @@ android {
         applicationId "com.wayne.musicdeck"
         minSdk 24
         targetSdk 34
-        versionCode 92
-        versionName "3.2.5"
+        versionCode 93
+        versionName "3.2.6"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -29,9 +35,22 @@ android {
         }
     }
 
+    signingConfigs {
+        release {
+            def storePath = keystoreProperties.getProperty("storeFile") ?: System.getenv("RELEASE_STORE_FILE")
+            if (storePath) {
+                storeFile file(storePath)
+                storePassword keystoreProperties.getProperty("storePassword") ?: System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias keystoreProperties.getProperty("keyAlias") ?: System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword keystoreProperties.getProperty("keyPassword") ?: System.getenv("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            def hasReleaseKeystore = signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()
+            signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
