@@ -50,12 +50,16 @@ class MainActivity : AppCompatActivity() {
                 viewModel.playPlaylist(albumSongs, index)
             }
             isViewingPlaylistDetails && currentViewingPlaylistId != -1L -> {
-                 // Already handled by PlaylistDetailFragment or similar if separate, 
-                 // but let's be safe if it's using the main adapter
-                 viewModel.getPlaylistSongs(currentViewingPlaylistId).observe(this) { songs ->
-                     val index = songs.indexOfFirst { it.data == song.data }.coerceAtLeast(0)
-                     viewModel.playPlaylist(songs, index)
+                 // One-shot observer: remove itself after the first result.
+                 val playlistSongsLive = viewModel.getPlaylistSongs(currentViewingPlaylistId)
+                 val observer = object : androidx.lifecycle.Observer<List<Song>> {
+                     override fun onChanged(songs: List<Song>) {
+                         playlistSongsLive.removeObserver(this)
+                         val index = songs.indexOfFirst { it.data == song.data }.coerceAtLeast(0)
+                         viewModel.playPlaylist(songs, index)
+                     }
                  }
+                 playlistSongsLive.observe(this, observer)
             }
             else -> viewModel.playSong(song)
         }

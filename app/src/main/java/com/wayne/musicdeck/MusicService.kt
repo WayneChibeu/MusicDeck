@@ -61,6 +61,7 @@ class MusicService : MediaLibraryService() {
         get() = activeForwardingPlayer
     private var crossfadeJob: kotlinx.coroutines.Job? = null
     private var isCrossfading = false
+    private var decksReleased = false
     
     companion object {
         private const val USER_AGENT = "MusicDeck/2.10.2"
@@ -1574,14 +1575,24 @@ class MusicService : MediaLibraryService() {
             instance = null
         }
         cancelCrossfade()
-        secondaryExoPlayer.release()
         shakeDetector?.stop()
         shakeDetector = null
         mediaSession?.run {
-            saveFinalPosition(player)
-            player.release()
+            saveFinalPosition(activeForwardingPlayer)
             release()
-            mediaSession = null
+        }
+        mediaSession = null
+        // Release each underlying deck exactly once. After a crossfade swap,
+        // the active deck may be the secondary player, so do not release
+        // through the active forwarding wrapper.
+        if (!decksReleased) {
+            decksReleased = true
+            if (::primaryExoPlayer.isInitialized) {
+                primaryExoPlayer.release()
+            }
+            if (::secondaryExoPlayer.isInitialized) {
+                secondaryExoPlayer.release()
+            }
         }
         serviceScope.cancel()
         AudioEffectManager.release()

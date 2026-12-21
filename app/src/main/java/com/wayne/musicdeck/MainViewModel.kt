@@ -1024,7 +1024,8 @@ class MainViewModel(
         // We iterate backwards to avoid index shifting issues when removing multiple
         for (i in timeline.windowCount - 1 downTo 0) {
             val mediaItem = controller.getMediaItemAt(i)
-            if (mediaItem.mediaId == songId.toString()) {
+            val requestSongId = mediaItem.requestMetadata?.extras?.getLong("songId", -1L) ?: -1L
+            if (requestSongId == songId) {
                 controller.removeMediaItem(i)
             }
         }
@@ -1055,7 +1056,7 @@ class MainViewModel(
             
             // 2. Build new MediaItems list in the correct sorted order
             val newMediaItems = freshSortedList.map { s ->
-                val customCoverPath = customCoverRepository.getCustomCover(s.id)
+                val customCoverPath = customCoverRepository.getCustomCover(s.data)
                 val artUri = if (customCoverPath != null) {
                     Uri.fromFile(java.io.File(customCoverPath))
                 } else {
@@ -1074,6 +1075,11 @@ class MainViewModel(
                             .setArtist(s.artist)
                             .setAlbumTitle(s.album)
                             .setArtworkUri(artUri)
+                            .build()
+                    )
+                    .setRequestMetadata(
+                        MediaItem.RequestMetadata.Builder()
+                            .setExtras(android.os.Bundle().apply { putLong("songId", s.id) })
                             .build()
                     )
                     .build()
@@ -1096,7 +1102,7 @@ class MainViewModel(
             for (i in 0 until timeline.windowCount) {
                 val mediaItem = controller.getMediaItemAt(i)
                 if (mediaItem.mediaId == song.data) {
-                    val customCoverPath = customCoverRepository.getCustomCover(song.id)
+                    val customCoverPath = customCoverRepository.getCustomCover(song.data)
                     val artUri = if (customCoverPath != null) {
                         Uri.fromFile(java.io.File(customCoverPath))
                     } else {
@@ -1110,14 +1116,19 @@ class MainViewModel(
                         .setMediaId(song.data)
                         .setUri(song.uri)
                         .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle(song.title)
-                                .setArtist(song.artist)
-                                .setAlbumTitle(song.album)
-                                .setArtworkUri(artUri)
-                                .build()
-                        )
-                        .build()
+                                                    MediaMetadata.Builder()
+                            .setTitle(song.title)
+                            .setArtist(song.artist)
+                            .setAlbumTitle(song.album)
+                            .setArtworkUri(artUri)
+                            .build()
+                    )
+                    .setRequestMetadata(
+                        MediaItem.RequestMetadata.Builder()
+                            .setExtras(android.os.Bundle().apply { putLong("songId", song.id) })
+                            .build()
+                    )
+                    .build()
                     
                     controller.replaceMediaItem(i, newMediaItem)
                     break
@@ -1526,7 +1537,7 @@ class MainViewModel(
                         android.util.Log.d("LyricsSys", "Loaded embedded tag lyrics (${embeddedLines.size} lines)")
                         _lyrics.postValue(embeddedLines)
                         val isSynced = embeddedLines.zipWithNext().any { (a, b) -> b.timeMs - a.timeMs != 3000L } ||
-                            embeddedLines.firstOrNull()?.timeMs ?: 0L > 0L
+                            (embeddedLines.firstOrNull()?.timeMs ?: 0L) > 0L
                         _lyricsStatus.postValue(LyricsStatus.Success(isSynced))
                         return@launch
                     }

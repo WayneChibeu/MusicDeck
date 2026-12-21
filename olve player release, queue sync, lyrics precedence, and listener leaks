@@ -1,0 +1,135 @@
+[1mdiff --git a/app/src/main/java/com/wayne/musicdeck/MainActivity.kt b/app/src/main/java/com/wayne/musicdeck/MainActivity.kt[m
+[1mindex c9dc99b..3da5b7b 100644[m
+[1m--- a/app/src/main/java/com/wayne/musicdeck/MainActivity.kt[m
+[1m+++ b/app/src/main/java/com/wayne/musicdeck/MainActivity.kt[m
+[36m@@ -50,12 +50,16 @@[m [mclass MainActivity : AppCompatActivity() {[m
+                 viewModel.playPlaylist(albumSongs, index)[m
+             }[m
+             isViewingPlaylistDetails && currentViewingPlaylistId != -1L -> {[m
+[31m-                 // Already handled by PlaylistDetailFragment or similar if separate, [m
+[31m-                 // but let's be safe if it's using the main adapter[m
+[31m-                 viewModel.getPlaylistSongs(currentViewingPlaylistId).observe(this) { songs ->[m
+[31m-                     val index = songs.indexOfFirst { it.data == song.data }.coerceAtLeast(0)[m
+[31m-                     viewModel.playPlaylist(songs, index)[m
+[32m+[m[32m                 // One-shot observer: remove itself after the first result.[m
+[32m+[m[32m                 val playlistSongsLive = viewModel.getPlaylistSongs(currentViewingPlaylistId)[m
+[32m+[m[32m                 val observer = object : androidx.lifecycle.Observer<List<Song>> {[m
+[32m+[m[32m                     override fun onChanged(songs: List<Song>) {[m
+[32m+[m[32m                         playlistSongsLive.removeObserver(this)[m
+[32m+[m[32m                         val index = songs.indexOfFirst { it.data == song.data }.coerceAtLeast(0)[m
+[32m+[m[32m                         viewModel.playPlaylist(songs, index)[m
+[32m+[m[32m                     }[m
+                  }[m
+[32m+[m[32m                 playlistSongsLive.observe(this, observer)[m
+             }[m
+             else -> viewModel.playSong(song)[m
+         }[m
+[1mdiff --git a/app/src/main/java/com/wayne/musicdeck/MainViewModel.kt b/app/src/main/java/com/wayne/musicdeck/MainViewModel.kt[m
+[1mindex ab71310..73aa23f 100644[m
+[1m--- a/app/src/main/java/com/wayne/musicdeck/MainViewModel.kt[m
+[1m+++ b/app/src/main/java/com/wayne/musicdeck/MainViewModel.kt[m
+[36m@@ -1024,7 +1024,8 @@[m [mclass MainViewModel([m
+         // We iterate backwards to avoid index shifting issues when removing multiple[m
+         for (i in timeline.windowCount - 1 downTo 0) {[m
+             val mediaItem = controller.getMediaItemAt(i)[m
+[31m-            if (mediaItem.mediaId == songId.toString()) {[m
+[32m+[m[32m            val requestSongId = mediaItem.requestMetadata?.extras?.getLong("songId", -1L) ?: -1L[m
+[32m+[m[32m            if (requestSongId == songId) {[m
+                 controller.removeMediaItem(i)[m
+             }[m
+         }[m
+[36m@@ -1055,7 +1056,7 @@[m [mclass MainViewModel([m
+             [m
+             // 2. Build new MediaItems list in the correct sorted order[m
+             val newMediaItems = freshSortedList.map { s ->[m
+[31m-                val customCoverPath = customCoverRepository.getCustomCover(s.id)[m
+[32m+[m[32m                val customCoverPath = customCoverRepository.getCustomCover(s.data)[m
+                 val artUri = if (customCoverPath != null) {[m
+                     Uri.fromFile(java.io.File(customCoverPath))[m
+                 } else {[m
+[36m@@ -1076,6 +1077,11 @@[m [mclass MainViewModel([m
+                             .setArtworkUri(artUri)[m
+                             .build()[m
+                     )[m
+[32m+[m[32m                    .setRequestMetadata([m
+[32m+[m[32m                        MediaItem.RequestMetadata.Builder()[m
+[32m+[m[32m                            .setExtras(android.os.Bundle().apply { putLong("songId", s.id) })[m
+[32m+[m[32m                            .build()[m
+[32m+[m[32m                    )[m
+                     .build()[m
+             }[m
+             [m
+[36m@@ -1096,7 +1102,7 @@[m [mclass MainViewModel([m
+             for (i in 0 until timeline.windowCount) {[m
+                 val mediaItem = controller.getMediaItemAt(i)[m
+                 if (mediaItem.mediaId == song.data) {[m
+[31m-                    val customCoverPath = customCoverRepository.getCustomCover(song.id)[m
+[32m+[m[32m                    val customCoverPath = customCoverRepository.getCustomCover(song.data)[m
+                     val artUri = if (customCoverPath != null) {[m
+                         Uri.fromFile(java.io.File(customCoverPath))[m
+                     } else {[m
+[36m@@ -1110,14 +1116,19 @@[m [mclass MainViewModel([m
+                         .setMediaId(song.data)[m
+                         .setUri(song.uri)[m
+                         .setMediaMetadata([m
+[31m-                            MediaMetadata.Builder()[m
+[31m-                                .setTitle(song.title)[m
+[31m-                                .setArtist(song.artist)[m
+[31m-                                .setAlbumTitle(song.album)[m
+[31m-                                .setArtworkUri(artUri)[m
+[31m-                                .build()[m
+[31m-                        )[m
+[31m-                        .build()[m
+[32m+[m[32m                                                    MediaMetadata.Builder()[m
+[32m+[m[32m                            .setTitle(song.title)[m
+[32m+[m[32m                            .setArtist(song.artist)[m
+[32m+[m[32m                            .setAlbumTitle(song.album)[m
+[32m+[m[32m                            .setArtworkUri(artUri)[m
+[32m+[m[32m                            .build()[m
+[32m+[m[32m                    )[m
+[32m+[m[32m                    .setRequestMetadata([m
+[32m+[m[32m                        MediaItem.RequestMetadata.Builder()[m
+[32m+[m[32m                            .setExtras(android.os.Bundle().apply { putLong("songId", song.id) })[m
+[32m+[m[32m                            .build()[m
+[32m+[m[32m                    )[m
+[32m+[m[32m                    .build()[m
+                     [m
+                     controller.replaceMediaItem(i, newMediaItem)[m
+                     break[m
+[36m@@ -1526,7 +1537,7 @@[m [mclass MainViewModel([m
+                         android.util.Log.d("LyricsSys", "Loaded embedded tag lyrics (${embeddedLines.size} lines)")[m
+                         _lyrics.postValue(embeddedLines)[m
+                         val isSynced = embeddedLines.zipWithNext().any { (a, b) -> b.timeMs - a.timeMs != 3000L } ||[m
+[31m-                            embeddedLines.firstOrNull()?.timeMs ?: 0L > 0L[m
+[32m+[m[32m                            (embeddedLines.firstOrNull()?.timeMs ?: 0L) > 0L[m
+                         _lyricsStatus.postValue(LyricsStatus.Success(isSynced))[m
+                         return@launch[m
+                     }[m
+[1mdiff --git a/app/src/main/java/com/wayne/musicdeck/MusicService.kt b/app/src/main/java/com/wayne/musicdeck/MusicService.kt[m
+[1mindex 860d803..a157fe3 100644[m
+[1m--- a/app/src/main/java/com/wayne/musicdeck/MusicService.kt[m
+[1m+++ b/app/src/main/java/com/wayne/musicdeck/MusicService.kt[m
+[36m@@ -61,6 +61,7 @@[m [mclass MusicService : MediaLibraryService() {[m
+         get() = activeForwardingPlayer[m
+     private var crossfadeJob: kotlinx.coroutines.Job? = null[m
+     private var isCrossfading = false[m
+[32m+[m[32m    private var decksReleased = false[m
+     [m
+     companion object {[m
+         private const val USER_AGENT = "MusicDeck/2.10.2"[m
+[36m@@ -1574,14 +1575,24 @@[m [mclass MusicService : MediaLibraryService() {[m
+             instance = null[m
+         }[m
+         cancelCrossfade()[m
+[31m-        secondaryExoPlayer.release()[m
+         shakeDetector?.stop()[m
+         shakeDetector = null[m
+         mediaSession?.run {[m
+[31m-            saveFinalPosition(player)[m
+[31m-            player.release()[m
+[32m+[m[32m            saveFinalPosition(activeForwardingPlayer)[m
+             release()[m
+[31m-            mediaSession = null[m
+[32m+[m[32m        }[m
+[32m+[m[32m        mediaSession = null[m
+[32m+[m[32m        // Release each underlying deck exactly once. 

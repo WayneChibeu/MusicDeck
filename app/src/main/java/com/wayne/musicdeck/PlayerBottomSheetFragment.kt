@@ -51,6 +51,7 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
     private val settingsManager: SettingsManager by inject()
     private var isTracking = false
     private var isWaveformSeeking = false
+    private var boundPlayer: Player? = null
     private var currentWaveformTrackPath: String? = null
 
     private fun loadWaveformForTrack(trackPath: String?) {
@@ -1381,6 +1382,10 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
 
     private fun setupPlayer(player: Player) {
         if (_binding == null) return
+        // Skip duplicate setup when mediaController re-emits the same player.
+        if (boundPlayer === player) return
+        boundPlayer?.removeListener(playerListener)
+        boundPlayer = player
         
         updateMetadata(player.currentMediaItem)
         binding.visualizerView.setVisualizerEnabled(settingsManager.isVisualizerEnabled)
@@ -1943,7 +1948,8 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
         hideVolumeWarningRunnable?.let { _binding?.tvVolumeWarning?.removeCallbacks(it) }
         
         // Remove player listener
-        viewModel.mediaController.value?.removeListener(playerListener)
+        boundPlayer?.removeListener(playerListener)
+        boundPlayer = null
         
         // Null out binding before super to prevent any lingering callbacks
         _binding = null
