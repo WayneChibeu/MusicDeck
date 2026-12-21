@@ -1879,8 +1879,29 @@ class MusicService : MediaLibraryService() {
             .build()
     }
 
+    private fun getAudioVolumeNames(): Set<String> {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            try {
+                android.provider.MediaStore.getExternalVolumeNames(this)
+            } catch (e: Exception) {
+                setOf(android.provider.MediaStore.VOLUME_EXTERNAL)
+            }
+        } else {
+            setOf("external")
+        }
+    }
+
+    private fun getAudioCollection(volumeName: String): android.net.Uri {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            android.provider.MediaStore.Audio.Media.getContentUri(volumeName)
+        } else {
+            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+    }
+
     private fun getAllSongsMediaItems(): List<androidx.media3.common.MediaItem> {
         val results = mutableListOf<androidx.media3.common.MediaItem>()
+        val seenSongs = mutableSetOf<Pair<String, Long>>()
         val projection = arrayOf(
             android.provider.MediaStore.Audio.Media._ID,
             android.provider.MediaStore.Audio.Media.TITLE,
@@ -1889,14 +1910,16 @@ class MusicService : MediaLibraryService() {
             android.provider.MediaStore.Audio.Media.ALBUM_ID,
             android.provider.MediaStore.Audio.Media.DATA
         )
-        val selection = "${android.provider.MediaStore.Audio.Media.DURATION} > 10000"
-        contentResolver.query(
-            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            selection,
-            null,
-            "${android.provider.MediaStore.Audio.Media.TITLE} ASC"
-        )?.use { cursor ->
+        val selection = "(${android.provider.MediaStore.Audio.Media.DURATION} > 1000 OR ${android.provider.MediaStore.Audio.Media.DURATION} = 0 OR ${android.provider.MediaStore.Audio.Media.DURATION} IS NULL)"
+        for (volumeName in getAudioVolumeNames()) {
+            val collection = getAudioCollection(volumeName)
+            contentResolver.query(
+                collection,
+                projection,
+                selection,
+                null,
+                "${android.provider.MediaStore.Audio.Media.TITLE} ASC"
+            )?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ARTIST)
@@ -1917,9 +1940,10 @@ class MusicService : MediaLibraryService() {
                     albumId
                 )
                 val contentUri = android.content.ContentUris.withAppendedId(
-                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    collection,
                     id
                 )
+                if (!seenSongs.add(volumeName to id)) continue
 
                 val mediaItem = androidx.media3.common.MediaItem.Builder()
                     .setMediaId(data)
@@ -1944,12 +1968,14 @@ class MusicService : MediaLibraryService() {
 
                 results.add(mediaItem)
             }
+            }
         }
         return results
     }
 
     private fun getRecentSongsMediaItems(limit: Int = 50): List<androidx.media3.common.MediaItem> {
         val results = mutableListOf<androidx.media3.common.MediaItem>()
+        val seenSongs = mutableSetOf<Pair<String, Long>>()
         val projection = arrayOf(
             android.provider.MediaStore.Audio.Media._ID,
             android.provider.MediaStore.Audio.Media.TITLE,
@@ -1958,14 +1984,16 @@ class MusicService : MediaLibraryService() {
             android.provider.MediaStore.Audio.Media.ALBUM_ID,
             android.provider.MediaStore.Audio.Media.DATA
         )
-        val selection = "${android.provider.MediaStore.Audio.Media.DURATION} > 10000"
-        contentResolver.query(
-            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            selection,
-            null,
-            "${android.provider.MediaStore.Audio.Media.DATE_ADDED} DESC LIMIT $limit"
-        )?.use { cursor ->
+        val selection = "(${android.provider.MediaStore.Audio.Media.DURATION} > 1000 OR ${android.provider.MediaStore.Audio.Media.DURATION} = 0 OR ${android.provider.MediaStore.Audio.Media.DURATION} IS NULL)"
+        for (volumeName in getAudioVolumeNames()) {
+            val collection = getAudioCollection(volumeName)
+            contentResolver.query(
+                collection,
+                projection,
+                selection,
+                null,
+                "${android.provider.MediaStore.Audio.Media.DATE_ADDED} DESC LIMIT $limit"
+            )?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ARTIST)
@@ -1986,9 +2014,10 @@ class MusicService : MediaLibraryService() {
                     albumId
                 )
                 val contentUri = android.content.ContentUris.withAppendedId(
-                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    collection,
                     id
                 )
+                if (!seenSongs.add(volumeName to id)) continue
 
                 val mediaItem = androidx.media3.common.MediaItem.Builder()
                     .setMediaId(data)
@@ -2012,6 +2041,7 @@ class MusicService : MediaLibraryService() {
                     .build()
 
                 results.add(mediaItem)
+            }
             }
         }
         return results
@@ -2038,13 +2068,15 @@ class MusicService : MediaLibraryService() {
             android.provider.MediaStore.Audio.Media.DATA
         )
         val selection = "${android.provider.MediaStore.Audio.Media.DATA} = ?"
-        contentResolver.query(
-            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            selection,
-            arrayOf(mediaId),
-            null
-        )?.use { cursor ->
+        for (volumeName in getAudioVolumeNames()) {
+            val collection = getAudioCollection(volumeName)
+            contentResolver.query(
+                collection,
+                projection,
+                selection,
+                arrayOf(mediaId),
+                null
+            )?.use { cursor ->
             if (cursor.moveToFirst()) {
                 val idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media._ID)
                 val titleCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.TITLE)
@@ -2065,7 +2097,7 @@ class MusicService : MediaLibraryService() {
                     albumId
                 )
                 val contentUri = android.content.ContentUris.withAppendedId(
-                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    collection,
                     id
                 )
 
@@ -2090,6 +2122,7 @@ class MusicService : MediaLibraryService() {
                     )
                     .build()
             }
+            }
         }
         return null
     }
@@ -2113,15 +2146,18 @@ class MusicService : MediaLibraryService() {
             android.provider.MediaStore.Audio.Media.DATA
         )
         
-        val selection = "${android.provider.MediaStore.Audio.Media.DURATION} > 10000"
+        val selection = "(${android.provider.MediaStore.Audio.Media.DURATION} > 1000 OR ${android.provider.MediaStore.Audio.Media.DURATION} = 0 OR ${android.provider.MediaStore.Audio.Media.DURATION} IS NULL)"
+        val seenSongs = mutableSetOf<Pair<String, Long>>()
         
-        contentResolver.query(
-            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            selection,
-            null,
-            "${android.provider.MediaStore.Audio.Media.TITLE} ASC"
-        )?.use { cursor ->
+        for (volumeName in getAudioVolumeNames()) {
+            val collection = getAudioCollection(volumeName)
+            contentResolver.query(
+                collection,
+                projection,
+                selection,
+                null,
+                "${android.provider.MediaStore.Audio.Media.TITLE} ASC"
+            )?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.TITLE)
             val artistCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ARTIST)
@@ -2159,7 +2195,10 @@ class MusicService : MediaLibraryService() {
                     }
                 }
                 
-                allSongs.add(SongResult(id, title, artist, album, albumId, data, score))
+                if (seenSongs.add(volumeName to id)) {
+                    allSongs.add(SongResult(id, title, artist, album, albumId, data, score, volumeName))
+                }
+            }
             }
         }
         
@@ -2174,7 +2213,7 @@ class MusicService : MediaLibraryService() {
                     song.albumId
                 )
                 val contentUri = android.content.ContentUris.withAppendedId(
-                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    getAudioCollection(song.volumeName),
                     song.id
                 )
                 
@@ -2222,6 +2261,7 @@ class MusicService : MediaLibraryService() {
         val album: String,
         val albumId: Long,
         val data: String,
-        val score: Int
+        val score: Int,
+        val volumeName: String
     )
 }

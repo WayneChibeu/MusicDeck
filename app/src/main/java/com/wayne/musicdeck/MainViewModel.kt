@@ -439,9 +439,10 @@ class MainViewModel(
                 MediaStore.Audio.Media.DATE_ADDED
             )
 
-            // Relaxed selection: Get all audio files
-            val selection = "${MediaStore.Audio.Media.DURATION} > 10000" // At least 10 seconds
+            // Relaxed selection: keep songs with unknown duration (0 / NULL); only drop very short clips
+            val selection = "(${MediaStore.Audio.Media.DURATION} > 1000 OR ${MediaStore.Audio.Media.DURATION} = 0 OR ${MediaStore.Audio.Media.DURATION} IS NULL)"
             val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
+            val seenSongs = mutableSetOf<Pair<String, Long>>()
 
             for (volumeName in volumeNames) {
                 val collection = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
@@ -477,12 +478,12 @@ class MainViewModel(
                         val dateAdded = cursor.getLong(dateAddedColumn)
 
                         val contentUri = ContentUris.withAppendedId(
-                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            collection,
                             id
                         )
                         
                         // Avoid duplicates (same ID from multiple volumes)
-                        if (songs.none { it.id == id }) {
+                        if (seenSongs.add(volumeName to id)) {
                             songs.add(Song(id, title, artist, album, albumId, contentUri, duration, data, dateAdded))
                         }
                     }
