@@ -1,8 +1,8 @@
 {
   "versionName": "3.2.6",
   "versionCode": 93,
-  "releaseTitle": "MusicDeck v3.2.6 - Power-User Feature Suite & Polish",
-  "releaseNotes": "Packed with power-user additions: Portable .deckbackup v2 (playlists, favorites, play counts & EQ presets), Embedded Lyrics Reader (ID3v2 USLT/SYLT, Vorbis LYRICS, M4A ©lyr), Rule-Based Smart Playlists, Last.fm / Pano Scrobbler broadcast support, Track Cue Markers, Per-Song Lyric Sync Offset, and thorough housekeeping & polish!",
+  "releaseTitle": "MusicDeck v3.2.6",
+  "releaseNotes": "Updates v3.2.6: Portable .deckbackup v2, Embedded Lyrics Reader (ID3v2 USLT/SYLT, Vorbis LYRICS, M4A/MP4 tags), Rule-Based Smart Playlists, Last.fm scrobbler broadcast, Track Cue Markers, and per-song lyric sync offset.",
   "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.2.6/MusicDeck-v3.2.6.apk",
   "apkSize": 7301696,
   "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.2.6"
