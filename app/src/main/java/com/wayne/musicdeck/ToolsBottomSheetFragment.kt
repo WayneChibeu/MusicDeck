@@ -45,7 +45,7 @@ class ToolsBottomSheetFragment : BottomSheetDialogFragment() {
         
         binding.btnBackup.setOnClickListener {
             val dateStr = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.getDefault()).format(java.util.Date())
-            exportBackupLauncher.launch("MusicDeck_Playlists_$dateStr.json")
+            exportBackupLauncher.launch("MusicDeck_Backup_$dateStr.deckbackup")
         }
         
         binding.btnRestore.setOnClickListener {

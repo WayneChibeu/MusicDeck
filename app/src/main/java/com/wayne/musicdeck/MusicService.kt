@@ -43,6 +43,7 @@ class MusicService : MediaLibraryService() {
     private val settingsManager: SettingsManager by inject()
     private var shakeDetector: com.wayne.musicdeck.utils.ShakeDetector? = null
     private var playCountJob: kotlinx.coroutines.Job? = null
+    private var lastScrobbledMediaId: String? = null
     private var playbackPositionJob: kotlinx.coroutines.Job? = null
     private var stopAtEndOfCurrentSong: Boolean = false
     private var cachedArtBitmap: android.graphics.Bitmap? = null
@@ -687,6 +688,7 @@ class MusicService : MediaLibraryService() {
                 clearAbLoop()
                 updateWidget(activeDeck)
                 startPlayCountHeartbeat(mediaItem)
+                emitScrobbleBroadcast(mediaItem, state = 0) // START
 
                 // Track recently played for Smart Anti-Repeat Shuffle & persist active queue
                 mediaItem?.mediaId?.let { path ->
@@ -717,6 +719,7 @@ class MusicService : MediaLibraryService() {
 
                     startPlayCountHeartbeat(activeDeck.currentMediaItem)
                     startPlaybackPositionHeartbeat()
+                    emitScrobbleBroadcast(activeDeck.currentMediaItem, state = 1) // RESUME
 
                     // Aggressive EQ Init Retry: If it failed early (session 0), try again now
                     // that the audio engine is actively pumping output.
@@ -733,6 +736,7 @@ class MusicService : MediaLibraryService() {
                         playCountJob?.cancel()
                         playbackPositionJob?.cancel()
                         saveFinalPosition(activeDeck)
+                        emitScrobbleBroadcast(activeDeck.currentMediaItem, state = 2) // PAUSE
                     }
                 }
             }
@@ -898,6 +902,37 @@ class MusicService : MediaLibraryService() {
         }
     }
     
+    private fun emitScrobbleBroadcast(mediaItem: androidx.media3.common.MediaItem?, state: Int) {
+        val item = mediaItem ?: return
+        val meta = item.mediaMetadata
+        val title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: return
+        val artist = meta.artist?.toString().orEmpty()
+        val album = meta.albumTitle?.toString().orEmpty()
+        val durationSec = (activeDeck.duration / 1000L).toInt().coerceAtLeast(0)
+
+        // Avoid sending duplicate START broadcasts for the same track
+        val effectiveState = if (state == 0 && item.mediaId == lastScrobbledMediaId) 1 else state
+        if (effectiveState == 0) {
+            lastScrobbledMediaId = item.mediaId
+        }
+
+        try {
+            val intent = Intent("com.adam.aslfms.notify.playstatechanged").apply {
+                putExtra("state", effectiveState) // 0=START, 1=RESUME, 2=PAUSE, 3=COMPLETE
+                putExtra("app-name", "MusicDeck")
+                putExtra("app-package", packageName)
+                putExtra("artist", artist)
+                putExtra("album", album)
+                putExtra("track", title)
+                putExtra("duration", durationSec)
+                putExtra("source", "P")
+            }
+            sendBroadcast(intent)
+        } catch (_: Exception) {
+            // Non-fatal: no scrobbler installed or broadcast blocked
+        }
+    }
+
     private fun startPlayCountHeartbeat(mediaItem: androidx.media3.common.MediaItem?) {
         playCountJob?.cancel()
         val filePath = mediaItem?.mediaId ?: return

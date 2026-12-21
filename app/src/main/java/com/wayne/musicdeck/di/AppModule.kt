@@ -15,6 +15,7 @@ val appModule = module {
     single { get<MusicDatabase>().customMetadataDao() }
     single { get<MusicDatabase>().hiddenSongDao() }
     single { get<MusicDatabase>().playHistoryDao() }
+    single { get<MusicDatabase>().cueMarkerDao() }
 
     // Repositories & Managers
     single { PlaylistRepository(get()) }

@@ -119,8 +119,9 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
                 
                 // Update synced lyrics
                 if (isLyricsViewActive) {
+                    val offsetMs = settingsManager.getLyricOffsetMs(player.currentMediaItem?.mediaId)
                     // 30ms look-ahead is the "Golden Ratio" for sync
-                    val newIndex = lyricsAdapter.updateTime(player.currentPosition + 30)
+                    val newIndex = lyricsAdapter.updateTime(player.currentPosition + 30 + offsetMs)
                     if (newIndex != -1) {
                         smoothScrollToCenter(newIndex)
                     }
@@ -379,7 +380,8 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
             // Auto-scroll to current position if we just loaded lyrics
             val player = viewModel.mediaController.value
             if (player != null && lines.isNotEmpty()) {
-                val index = lyricsAdapter.updateTime(player.currentPosition)
+                val offsetMs = settingsManager.getLyricOffsetMs(player.currentMediaItem?.mediaId)
+                val index = lyricsAdapter.updateTime(player.currentPosition + offsetMs)
                 if (index != -1) {
                     smoothScrollToCenter(index)
                 }
@@ -2118,6 +2120,44 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
             playHaptic(it)
             dialog.dismiss()
             LyricCardBottomSheet.newInstance().show(childFragmentManager, "LyricCardBottomSheet")
+        }
+
+        val currentSongPath = viewModel.mediaController.value?.currentMediaItem?.mediaId
+        val btnOffsetMinus = sheetView.findViewById<android.widget.TextView>(R.id.btnLyricOffsetMinus)
+        val btnOffsetPlus = sheetView.findViewById<android.widget.TextView>(R.id.btnLyricOffsetPlus)
+        val tvOffsetValue = sheetView.findViewById<android.widget.TextView>(R.id.tvLyricOffsetValue)
+
+        fun renderOffset() {
+            val ms = settingsManager.getLyricOffsetMs(currentSongPath)
+            val sec = ms / 1000.0
+            tvOffsetValue?.text = if (ms > 0) String.format("+%.1fs", sec) else String.format("%.1fs", sec)
+            viewModel.mediaController.value?.let { player ->
+                val newIndex = lyricsAdapter.updateTime(player.currentPosition + 30 + ms)
+                if (newIndex != -1) smoothScrollToCenter(newIndex)
+            }
+        }
+        renderOffset()
+
+        btnOffsetMinus?.setOnClickListener {
+            playHaptic(it)
+            if (currentSongPath != null) {
+                settingsManager.setLyricOffsetMs(currentSongPath, settingsManager.getLyricOffsetMs(currentSongPath) - 100L)
+                renderOffset()
+            }
+        }
+        btnOffsetPlus?.setOnClickListener {
+            playHaptic(it)
+            if (currentSongPath != null) {
+                settingsManager.setLyricOffsetMs(currentSongPath, settingsManager.getLyricOffsetMs(currentSongPath) + 100L)
+                renderOffset()
+            }
+        }
+        tvOffsetValue?.setOnClickListener {
+            playHaptic(it)
+            if (currentSongPath != null) {
+                settingsManager.setLyricOffsetMs(currentSongPath, 0L)
+                renderOffset()
+            }
         }
 
         dialog.show()

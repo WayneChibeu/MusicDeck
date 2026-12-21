@@ -155,6 +155,21 @@ class SettingsManager(context: Context) {
         get() = kv.decodeInt("lyric_font_size_index", 1) // Default
         set(value) { kv.encode("lyric_font_size_index", value) }
 
+    fun getLyricOffsetMs(songPath: String?): Long {
+        if (songPath.isNullOrBlank()) return 0L
+        return kv.decodeLong("lyric_offset_${songPath.hashCode()}", 0L).coerceIn(-10_000L, 10_000L)
+    }
+
+    fun setLyricOffsetMs(songPath: String?, offsetMs: Long) {
+        if (songPath.isNullOrBlank()) return
+        val clamped = offsetMs.coerceIn(-10_000L, 10_000L)
+        if (clamped == 0L) {
+            kv.removeValueForKey("lyric_offset_${songPath.hashCode()}")
+        } else {
+            kv.encode("lyric_offset_${songPath.hashCode()}", clamped)
+        }
+    }
+
     var lastPlayedIsFavorite: Boolean
         get() = kv.decodeBool("last_is_favorite", false)
         set(value) { kv.encode("last_is_favorite", value) }

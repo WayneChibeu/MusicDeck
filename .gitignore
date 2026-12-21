@@ -48,6 +48,7 @@ captures/
 # Keystore files - DO NOT COMMIT (add your keystore filename here)
 *.jks
 *.keystore
+keystore.properties
 
 # External native build folder generated in Android Studio 2.2 and later
 .externalNativeBuild

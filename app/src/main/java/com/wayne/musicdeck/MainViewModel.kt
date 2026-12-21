@@ -1142,7 +1142,15 @@ class MainViewModel(
                 val playlistsWithSongs = allPlaylists.map { playlist ->
                     playlist to playlistRepository.getSongsForPlaylist(playlist.id)
                 }
-                val json = BackupHelper.exportToJson(playlistsWithSongs)
+                val songLookup = (_songs.value ?: emptyList()).associateBy { it.data }
+                val playCounts = playCountDao.getAllPlayCounts()
+                val eqPresets = com.wayne.musicdeck.utils.EQPresetManager.getSavedCustomPresets(application)
+                val json = BackupHelper.exportToJson(
+                    playlists = playlistsWithSongs,
+                    songLookupByPath = songLookup,
+                    playCounts = playCounts,
+                    eqPresets = eqPresets
+                )
                 val success = if (targetUri != null) {
                     application.contentResolver.openOutputStream(targetUri)?.use { stream ->
                         stream.write(json.toByteArray())
@@ -1152,7 +1160,9 @@ class MainViewModel(
                     BackupHelper.saveBackup(application, json)
                 }
                 withContext(Dispatchers.Main) {
-                    _backupResult.value = if (success) "Playlists exported successfully!" else "Export failed"
+                    _backupResult.value = if (success) {
+                        "Backed up ${allPlaylists.size} playlists, ${playCounts.size} stats, ${eqPresets.size} EQ presets"
+                    } else "Export failed"
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -1181,28 +1191,63 @@ class MainViewModel(
                     return@launch
                 }
                 
-                var imported = 0
+                val allSongs = _songs.value ?: emptyList()
+                val existingPlaylists = playlistRepository.getAllPlaylists()
+                var importedPlaylists = 0
+                var matchedSongs = 0
+
                 for (playlistBackup in data.playlists) {
-                    // Skip Favorites - handled separately
-                    if (playlistBackup.name == "Favorites") continue
-                    
-                    // Create playlist
-                    val playlistId = playlistRepository.createPlaylist(playlistBackup.name)
-                    
-                    // Add songs
-                    val allSongs = _songs.value ?: emptyList()
-                    for (songId in playlistBackup.songIds) {
-                        val songPath = allSongs.find { it.id == songId }?.data
-                        if (songPath != null) {
-                            playlistRepository.addSongToPlaylist(playlistId, songId, songPath)
+                    val targetPlaylistId = if (playlistBackup.name == "Favorites") {
+                        playlistRepository.getOrCreateFavoritesPlaylist().id
+                    } else {
+                        existingPlaylists.find { it.name.equals(playlistBackup.name, ignoreCase = true) }?.id
+                            ?: playlistRepository.createPlaylist(playlistBackup.name)
+                    }
+                    val existingPaths = playlistRepository.getSongsForPlaylist(targetPlaylistId)
+                        .map { it.songPath }
+                        .toMutableSet()
+
+                    for (ref in playlistBackup.songs) {
+                        val song = BackupHelper.matchSong(ref, allSongs) ?: continue
+                        if (existingPaths.add(song.data)) {
+                            playlistRepository.addSongToPlaylist(targetPlaylistId, song.id, song.data)
+                            matchedSongs++
                         }
                     }
-                    imported++
+                    importedPlaylists++
+                }
+
+                var restoredStats = 0
+                for (pc in data.playCounts) {
+                    val matched = BackupHelper.matchSong(
+                        BackupHelper.SongRef(pc.songId, pc.filePath, pc.title, pc.artist),
+                        allSongs
+                    )
+                    val targetPath = matched?.data ?: pc.filePath
+                    val targetId = matched?.id ?: pc.songId
+                    val currentCount = playCountDao.getPlayCount(targetPath) ?: 0
+                    if (pc.playCount > currentCount || currentCount == 0) {
+                        playCountDao.upsert(
+                            SongPlayCount(
+                                filePath = targetPath,
+                                songId = targetId,
+                                playCount = maxOf(currentCount, pc.playCount),
+                                lastPlayed = pc.lastPlayed
+                            )
+                        )
+                        restoredStats++
+                    }
+                }
+
+                var restoredPresets = 0
+                for (preset in data.eqPresets) {
+                    com.wayne.musicdeck.utils.EQPresetManager.saveCustomPreset(application, preset)
+                    restoredPresets++
                 }
                 
                 loadPlaylists()
                 withContext(Dispatchers.Main) {
-                    _backupResult.value = "Imported $imported playlists!"
+                    _backupResult.value = "Restored $importedPlaylists playlists ($matchedSongs tracks), $restoredStats stats, $restoredPresets EQ presets"
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -1472,7 +1517,22 @@ class MainViewModel(
                     }
                 }
 
-                // 3. Check internal cache storage (unless forcing refetch)
+                // 3. Check embedded tag lyrics (ID3v2 SYLT/USLT, FLAC/OGG Vorbis comments, MP4 ©lyr)
+                if (!forceRefetch) {
+                    val embeddedLines = withContext(Dispatchers.IO) {
+                        lyricsRepository.readEmbeddedLyrics(currentPath)
+                    }
+                    if (embeddedLines.isNotEmpty()) {
+                        android.util.Log.d("LyricsSys", "Loaded embedded tag lyrics (${embeddedLines.size} lines)")
+                        _lyrics.postValue(embeddedLines)
+                        val isSynced = embeddedLines.zipWithNext().any { (a, b) -> b.timeMs - a.timeMs != 3000L } ||
+                            embeddedLines.firstOrNull()?.timeMs ?: 0L > 0L
+                        _lyricsStatus.postValue(LyricsStatus.Success(isSynced))
+                        return@launch
+                    }
+                }
+
+                // 4. Check internal cache storage (unless forcing refetch)
                 if (!forceRefetch && lyricsRepository.hasLyrics(currentPath)) {
                     val path = lyricsRepository.getLyricPath(currentPath)
                     if (path != null && path.contains("manual_lyric_").not()) {

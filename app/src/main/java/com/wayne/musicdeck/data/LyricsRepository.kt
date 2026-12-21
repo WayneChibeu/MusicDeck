@@ -134,54 +134,67 @@ class LyricsRepository(private val context: Context) {
     }
     
     /**
+     * Read embedded lyrics directly from audio file metadata tags (ID3v2 SYLT/USLT, FLAC/OGG Vorbis comments, MP4 ©lyr).
+     */
+    fun readEmbeddedLyrics(songPath: String): List<LyricLine> {
+        val raw = EmbeddedLyricsReader.read(songPath) ?: return emptyList()
+        return parseLrcLines(raw.lines())
+    }
+
+    /**
      * Parse .lrc file and return list of lyric lines with timestamps
      */
     fun parseLrcFile(filePath: String): List<LyricLine> {
         val file = File(filePath)
         if (!file.exists()) return emptyList()
-        
+
+        return try {
+            parseLrcLines(file.readLines())
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    /**
+     * Parse raw LRC or plain-text lines into sorted LyricLine entries.
+     */
+    fun parseLrcLines(rawLines: List<String>): List<LyricLine> {
         val lyrics = mutableListOf<LyricLine>()
-        
+        val regex = "\\[(\\d{1,2}):(\\d{2})[.:](\\d{2,3})\\](.*)".toRegex()
+
         try {
-            val fileLines = file.readLines()
-            
-            fileLines.forEach { line ->
-                // More flexible regex to handle various LRC formats:
-                // [m:ss.xx], [mm:ss.xx], [mm:ss.xxx], [m:ss:xx], etc.
-                val regex = "\\[(\\d{1,2}):(\\d{2})[.:](\\d{2,3})\\](.*)".toRegex()
+            rawLines.forEach { line ->
                 val match = regex.find(line)
-                
                 if (match != null) {
                     val minutes = match.groupValues[1].toLongOrNull() ?: 0
                     val seconds = match.groupValues[2].toLongOrNull() ?: 0
                     val fraction = match.groupValues[3]
                     val text = match.groupValues[4].trim()
-                    
-                    // Handle both .xx (centiseconds) and .xxx (milliseconds) formats
+
                     val fractionMs = when (fraction.length) {
-                        2 -> fraction.toLongOrNull()?.times(10) ?: 0  // centiseconds
-                        3 -> fraction.toLongOrNull() ?: 0              // milliseconds
+                        2 -> fraction.toLongOrNull()?.times(10) ?: 0
+                        3 -> fraction.toLongOrNull() ?: 0
                         else -> fraction.toLongOrNull() ?: 0
                     }
-                    
+
                     val timeMs = (minutes * 60 + seconds) * 1000 + fractionMs
                     lyrics.add(LyricLine(timeMs, text))
                 }
             }
-            
-            // If no timed lyrics found, try to load as plain text
-            if (lyrics.isEmpty() && fileLines.isNotEmpty()) {
+
+            // If no timed lyrics found, load as plain text
+            if (lyrics.isEmpty() && rawLines.isNotEmpty()) {
                 var timeOffset = 0L
-                fileLines.filter { it.isNotBlank() && !it.startsWith("[") }.forEach { text ->
+                rawLines.filter { it.isNotBlank() && !it.trimStart().startsWith("[") }.forEach { text ->
                     lyrics.add(LyricLine(timeOffset, text.trim()))
-                    timeOffset += 3000 // 3 seconds per line as fallback
+                    timeOffset += 3000
                 }
             }
-            
         } catch (e: Exception) {
             e.printStackTrace()
         }
-        
+
         return lyrics.sortedBy { it.timeMs }
     }
 }
