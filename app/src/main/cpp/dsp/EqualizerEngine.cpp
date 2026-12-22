@@ -222,6 +222,9 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
             float left = buffer[i * 2];
             float right = buffer[i * 2 + 1];
             applySoundCheckOutput(left, right);
+            mLimiter.process(left, right);
+            buffer[i * 2] = left;
+            buffer[i * 2 + 1] = right;
         }
         return;
     }
@@ -300,6 +303,7 @@ void EqualizerEngine::process(int16_t* buffer, int numFrames) {
             float left = static_cast<float>(buffer[i * 2]) * int16ToFloat;
             float right = static_cast<float>(buffer[i * 2 + 1]) * int16ToFloat;
             applySoundCheckOutput(left, right);
+            mLimiter.process(left, right);
             const int32_t outL = static_cast<int32_t>(left * floatToInt16);
             const int32_t outR = static_cast<int32_t>(right * floatToInt16);
             buffer[i * 2] = static_cast<int16_t>(std::max(-32768, std::min(32767, outL)));
