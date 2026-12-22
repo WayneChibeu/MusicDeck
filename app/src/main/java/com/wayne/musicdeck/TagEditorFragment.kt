@@ -17,11 +17,11 @@ class TagEditorFragment : BottomSheetDialogFragment() {
 
     private val viewModel: MainViewModel by activityViewModel()
     private val settingsManager: com.wayne.musicdeck.utils.SettingsManager by inject()
-    private var songId: Long = -1L
+    private var songPath: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        songId = arguments?.getLong(ARG_SONG_ID) ?: -1L
+        songPath = arguments?.getString(ARG_SONG_PATH)
     }
 
     override fun onCreateView(
@@ -46,7 +46,7 @@ class TagEditorFragment : BottomSheetDialogFragment() {
         }
 
         // Load song details
-        val song = viewModel.songs.value?.find { it.id == songId }
+        val song = viewModel.songs.value?.find { it.data == songPath }
         if (song != null) {
             etTitle.setText(song.title)
             etArtist.setText(song.artist)
@@ -64,7 +64,7 @@ class TagEditorFragment : BottomSheetDialogFragment() {
         }
 
         btnSave.setOnClickListener {
-            val element = viewModel.songs.value?.find { it.id == songId } ?: return@setOnClickListener
+            val element = viewModel.songs.value?.find { it.data == songPath } ?: return@setOnClickListener
             val newTitle = etTitle.text.toString().trim()
             val newArtist = etArtist.text.toString().trim()
             val newAlbum = etAlbum.text.toString().trim()
@@ -76,11 +76,11 @@ class TagEditorFragment : BottomSheetDialogFragment() {
     }
 
     companion object {
-        private const val ARG_SONG_ID = "song_id"
-        fun newInstance(songId: Long): TagEditorFragment {
+        private const val ARG_SONG_PATH = "song_path"
+        fun newInstance(songPath: String): TagEditorFragment {
             val fragment = TagEditorFragment()
             val args = Bundle()
-            args.putLong(ARG_SONG_ID, songId)
+            args.putString(ARG_SONG_PATH, songPath)
             fragment.arguments = args
             return fragment
         }

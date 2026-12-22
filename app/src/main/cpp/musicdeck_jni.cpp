@@ -63,6 +63,13 @@ Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetVirtualizer(JNIEnv* en
 }
 
 JNIEXPORT void JNICALL
+Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetSoundCheckEnabled(JNIEnv* env, jobject thiz, jboolean enabled) {
+    for (int i = 0; i < MAX_ENGINES; ++i) {
+        if (sEngines[i]) sEngines[i]->setSoundCheckEnabled(enabled != 0);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetCrossfeedStrength(JNIEnv* env, jobject thiz, jfloat strength) {
     for (int i = 0; i < MAX_ENGINES; ++i) {
         if (sEngines[i]) sEngines[i]->setCrossfeedStrength(strength);

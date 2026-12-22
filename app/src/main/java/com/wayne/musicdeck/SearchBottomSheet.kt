@@ -77,7 +77,8 @@ class SearchBottomSheet : BottomSheetDialogFragment() {
                     song.id,
                     song.title,
                     song.artist,
-                    song.albumId
+                    song.albumId,
+                    volumeName = volumeNameFromContentUri(song.uri)
                 )
                 sheet.onActionSelected = { actionId ->
                     // Delegate to MainActivity to handle the action
@@ -85,7 +86,7 @@ class SearchBottomSheet : BottomSheetDialogFragment() {
                     (activity as? MainActivity)?.let { mainActivity ->
                          when (actionId) {
                              "details" -> mainActivity.showSongDetailsDialog(song)
-                             "edit" -> TagEditorFragment.newInstance(song.id).show(parentFragmentManager, "TagEditor")
+                             "edit" -> TagEditorFragment.newInstance(song.data).show(parentFragmentManager, "TagEditor")
                              "add_to_playlist" -> mainActivity.showAddToPlaylistDialog(song)
                              "delete" -> mainActivity.showDeleteConfirmationDialog(song)
                              "share" -> mainActivity.shareSong(song)

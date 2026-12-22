@@ -10,6 +10,10 @@
 namespace musicdeck {
 
 EqualizerEngine::EqualizerEngine() {
+    mSpatializer.setSampleRate(mSampleRate);
+    const float sr = static_cast<float>(mSampleRate);
+    // Very slow gain change (8 s): evens out track-to-track loudness, not loud/quiet parts inside a song
+    mSoundCheckGainCoeff = 1.0f - std::exp(-1.0f / (8.000f * sr));
     updateFilters_locked();
     updateHeadroom_locked();
 }
@@ -21,6 +25,9 @@ void EqualizerEngine::setSampleRate(int sampleRate) {
         mLimiter.setSampleRate(sampleRate);
         mReverb.setSampleRate(sampleRate);
         mCrossfeed.setSampleRate(sampleRate);
+        mSpatializer.setSampleRate(sampleRate);
+        const float sr = static_cast<float>(sampleRate);
+        mSoundCheckGainCoeff = 1.0f - std::exp(-1.0f / (8.000f * sr));
         updateFilters_locked();
         reset();
     }
@@ -60,14 +67,50 @@ void EqualizerEngine::setKaraokeEnabled(bool enabled) {
     mKaraokeEnabled = enabled;
 }
 
+void EqualizerEngine::setSoundCheckEnabled(bool enabled) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mSoundCheckEnabled = enabled;
+}
+
 void EqualizerEngine::setVirtualizerStrength(float strength) {
     std::lock_guard<std::mutex> lock(mMutex);
-    mVirtualizerStrength = std::max(0.0f, std::min(1.0f, strength));
+    mVirtualizerTarget = std::max(0.0f, std::min(1.0f, strength));
+    updateEffectMix_locked();
 }
 
 void EqualizerEngine::setCrossfeedStrength(float strength) {
     std::lock_guard<std::mutex> lock(mMutex);
-    mCrossfeed.setStrength(strength);
+    mCrossfeedTarget = std::max(0.0f, std::min(1.0f, strength));
+    updateEffectMix_locked();
+}
+
+// 3D Spatial Audio and Headphone Crossfeed both feed sound from one ear to the other.
+// Share one crossfeed budget so the combined cross-ear gain never exceeds one full
+// crossfeed (the crossfeed effect at 100%). Each effect stays at its own slider value
+// when it fits in the budget; otherwise both are scaled down in proportion to how
+// much cross-ear gain each one actually adds.
+void EqualizerEngine::updateEffectMix_locked() {
+    constexpr float MAX_CROSS_GAIN = 0.5f;   // Crossfeed at full strength (normalized mono DC cross gain)
+    constexpr float SPATIAL_CROSS_K = 0.45f; // Spatializer cross gain = (K * s) / (1 + K * s)
+
+    const float spatialTarget = mVirtualizerTarget;
+    const float crossTarget = mCrossfeedTarget;
+
+    const float spatialGain = (SPATIAL_CROSS_K * spatialTarget) / (1.0f + SPATIAL_CROSS_K * spatialTarget);
+    const float crossGain = MAX_CROSS_GAIN * crossTarget;
+    const float totalGain = spatialGain + crossGain;
+
+    float spatial = spatialTarget;
+    float cross = crossTarget;
+    if (totalGain > MAX_CROSS_GAIN) {
+        const float scale = MAX_CROSS_GAIN / totalGain;
+        const float scaledSpatialGain = spatialGain * scale;
+        // Invert the spatializer gain curve to get its scaled slider strength
+        spatial = scaledSpatialGain / (SPATIAL_CROSS_K * (1.0f - scaledSpatialGain));
+        cross = crossTarget * scale;
+    }
+    mSpatializer.setStrength(spatial);
+    mCrossfeed.setStrength(cross);
 }
 
 void EqualizerEngine::setCrossfeedMode(int mode) {
@@ -98,9 +141,12 @@ void EqualizerEngine::reset() {
     mReverb.reset();
     mLimiter.reset();
     mCrossfeed.reset();
+    mSpatializer.reset();
+    // Keep the current Sound Check gain across seek/track change to avoid a level jump
+    // and start a fresh loudness average for the new track
+    mSoundCheckPowerSum = 0.0;
+    mSoundCheckFrameCount = 0;
     mCurrentHeadroomLinear = mTargetHeadroomLinear;
-    mPrevLeft = 0.0f;
-    mPrevRight = 0.0f;
     mFftProcessor.reset();
 }
 
@@ -135,10 +181,50 @@ void EqualizerEngine::updateHeadroom_locked() {
     mTargetHeadroomLinear = std::pow(10.0f, netDb / 20.0f);
 }
 
+
+// Measure Sound Check on the final post-EQ, post-reverb signal and apply the gain.
+// This keeps the target level even when a big EQ boost or reverb would otherwise
+// lift the loudness above the target. It does not pump on short loud parts because
+// the level is averaged over the whole track so far.
+inline void EqualizerEngine::applySoundCheckOutput(float& left, float& right) {
+    if (mSoundCheckEnabled) {
+        // RMS target before applying the gain, so EQ and reverb changes pass through
+        const float power = (left * left + right * right) * 0.5f;
+        // Skip near-silent frames so gaps do not pull the average down
+        if (power > 1e-7f) {
+            mSoundCheckPowerSum += static_cast<double>(power);
+            ++mSoundCheckFrameCount;
+        }
+        if (mSoundCheckFrameCount > 0) {
+            const double meanPower = mSoundCheckPowerSum / static_cast<double>(mSoundCheckFrameCount);
+            const float rms = static_cast<float>(std::sqrt(meanPower));
+            if (rms > 1e-4f) {
+                const float desired = 0.158f / rms;
+                // Limit the range: cut up to -24 dB, boost up to +9 dB
+                mSoundCheckTargetGain = std::max(0.063f, std::min(2.82f, desired));
+            }
+        }
+    } else {
+        mSoundCheckTargetGain = 1.0f;
+    }
+}
+
 void EqualizerEngine::process(float* buffer, int numFrames) {
-    if (!mEnabled || buffer == nullptr || numFrames <= 0) return;
+    if (buffer == nullptr || numFrames <= 0) return;
+    // When EQ is bypassed, Sound Check can still run on its own
+    if (!mEnabled && !mSoundCheckEnabled && std::abs(mSoundCheckGain - 1.0f) < 1e-4f) return;
 
     std::lock_guard<std::mutex> lock(mMutex);
+
+    if (!mEnabled) {
+        // EQ bypassed: apply Sound Check only and pass the audio through unchanged
+        for (int i = 0; i < numFrames; ++i) {
+            float left = buffer[i * 2];
+            float right = buffer[i * 2 + 1];
+            applySoundCheckOutput(left, right);
+        }
+        return;
+    }
 
     if (mMonoBuffer.size() < static_cast<size_t>(numFrames)) {
         mMonoBuffer.resize(numFrames);
@@ -165,12 +251,8 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
         // 0.5. Headphone Crossfeed (Bauer Binaural DSP / BS2B: acoustic head shadow & crossfeed)
         mCrossfeed.processSample(left, right);
 
-        // 1. Spatializer / Virtualizer (Interaural crossfeed & subtle phase widening)
-        if (mVirtualizerStrength > 0.001f) {
-            float diff = (left - right) * (mVirtualizerStrength * 0.35f);
-            left += diff;
-            right -= diff;
-        }
+        // 1. 3D Binaural Spatializer (ITD delay + head-shadow low-pass)
+        mSpatializer.processSample(left, right);
 
         // 2. Resonant Bass Boost (Low-shelf)
         if (mBassBoostGainDb > 0.05f) {
@@ -187,7 +269,11 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
         // 3.5. Studio Algorithmic Reverb (Freeverb: 8 combs + 4 allpasses)
         mReverb.processSample(left, right);
 
-        // 4. Studio Coupled Peak Limiter (Prevents all digital clipping transparently)
+        // 4. Measure Sound Check on the post-EQ, post-reverb signal so a big EQ boost
+        // still lands on the target level. Apply the gain after this measurement.
+        applySoundCheckOutput(left, right);
+
+        // 5. Studio Coupled Peak Limiter (Prevents all digital clipping transparently)
         mLimiter.process(left, right);
 
         buffer[i * 2] = left;
@@ -199,12 +285,28 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
 }
 
 void EqualizerEngine::process(int16_t* buffer, int numFrames) {
-    if (!mEnabled || buffer == nullptr || numFrames <= 0) return;
+    if (buffer == nullptr || numFrames <= 0) return;
+    // When EQ is bypassed, Sound Check can still run on its own
+    if (!mEnabled && !mSoundCheckEnabled && std::abs(mSoundCheckGain - 1.0f) < 1e-4f) return;
 
     constexpr float int16ToFloat = 1.0f / 32768.0f;
     constexpr float floatToInt16 = 32767.0f;
 
     std::lock_guard<std::mutex> lock(mMutex);
+
+    if (!mEnabled) {
+        // EQ bypassed: apply Sound Check only and pass the audio through unchanged
+        for (int i = 0; i < numFrames; ++i) {
+            float left = static_cast<float>(buffer[i * 2]) * int16ToFloat;
+            float right = static_cast<float>(buffer[i * 2 + 1]) * int16ToFloat;
+            applySoundCheckOutput(left, right);
+            const int32_t outL = static_cast<int32_t>(left * floatToInt16);
+            const int32_t outR = static_cast<int32_t>(right * floatToInt16);
+            buffer[i * 2] = static_cast<int16_t>(std::max(-32768, std::min(32767, outL)));
+            buffer[i * 2 + 1] = static_cast<int16_t>(std::max(-32768, std::min(32767, outR)));
+        }
+        return;
+    }
 
     if (mMonoBuffer.size() < static_cast<size_t>(numFrames)) {
         mMonoBuffer.resize(numFrames);
@@ -230,12 +332,8 @@ void EqualizerEngine::process(int16_t* buffer, int numFrames) {
         // 0.5. Headphone Crossfeed (Bauer Binaural DSP / BS2B: acoustic head shadow & crossfeed)
         mCrossfeed.processSample(left, right);
 
-        // 1. Spatializer / Virtualizer
-        if (mVirtualizerStrength > 0.001f) {
-            float diff = (left - right) * (mVirtualizerStrength * 0.35f);
-            left += diff;
-            right -= diff;
-        }
+        // 1. 3D Binaural Spatializer (ITD delay + head-shadow low-pass)
+        mSpatializer.processSample(left, right);
 
         // 2. Resonant Bass Boost
         if (mBassBoostGainDb > 0.05f) {
@@ -252,10 +350,13 @@ void EqualizerEngine::process(int16_t* buffer, int numFrames) {
         // 3.5. Studio Algorithmic Reverb (Freeverb: 8 combs + 4 allpasses)
         mReverb.processSample(left, right);
 
-        // 4. Studio Coupled Peak Limiter
+        // 4. Measure Sound Check on the post-EQ, post-reverb signal and apply the gain.
+        applySoundCheckOutput(left, right);
+
+        // 5. Studio Coupled Peak Limiter
         mLimiter.process(left, right);
 
-        // 5. Convert back to int16 with safety clamping
+        // 6. Convert back to int16 with safety clamping
         int32_t outL = static_cast<int32_t>(left * floatToInt16);
         int32_t outR = static_cast<int32_t>(right * floatToInt16);
 

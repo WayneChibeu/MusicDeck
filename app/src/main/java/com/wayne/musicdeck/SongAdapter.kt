@@ -51,26 +51,26 @@ class SongAdapter(
             if (field != value) {
                 field = value
                 if (!value) {
-                    selectedSongIds.clear()
+                    selectedSongPaths.clear()
                 }
                 notifyDataSetChanged()
                 notifySelectionChanged()
             }
         }
 
-    val selectedSongIds = mutableSetOf<Long>()
+    val selectedSongPaths = mutableSetOf<String>()
     var onSelectionChanged: ((selectedCount: Int, totalSongsCount: Int) -> Unit)? = null
 
     private fun notifySelectionChanged() {
         val totalSongs = currentList.count { it is SongListItem.SongItem }
-        onSelectionChanged?.invoke(selectedSongIds.size, totalSongs)
+        onSelectionChanged?.invoke(selectedSongPaths.size, totalSongs)
     }
 
     fun toggleSelection(song: Song) {
-        if (selectedSongIds.contains(song.id)) {
-            selectedSongIds.remove(song.id)
+        if (selectedSongPaths.contains(song.data)) {
+            selectedSongPaths.remove(song.data)
         } else {
-            selectedSongIds.add(song.id)
+            selectedSongPaths.add(song.data)
         }
         notifyDataSetChanged()
         notifySelectionChanged()
@@ -79,7 +79,7 @@ class SongAdapter(
     fun selectAll() {
         currentList.forEach { item ->
             if (item is SongListItem.SongItem) {
-                selectedSongIds.add(item.song.id)
+                selectedSongPaths.add(item.song.data)
             }
         }
         notifyDataSetChanged()
@@ -87,7 +87,7 @@ class SongAdapter(
     }
 
     fun deselectAll() {
-        selectedSongIds.clear()
+        selectedSongPaths.clear()
         notifyDataSetChanged()
         notifySelectionChanged()
     }
@@ -95,7 +95,7 @@ class SongAdapter(
     fun getSelectedSongs(): List<Song> {
         val list = mutableListOf<Song>()
         currentList.forEach { item ->
-            if (item is SongListItem.SongItem && selectedSongIds.contains(item.song.id)) {
+            if (item is SongListItem.SongItem && selectedSongPaths.contains(item.song.data)) {
                 list.add(item.song)
             }
         }
@@ -200,7 +200,7 @@ class SongAdapter(
                 binding.ivEqualizer.visibility = View.GONE
                 binding.ivSelectionCheck.visibility = View.VISIBLE
 
-                val isSelected = selectedSongIds.contains(song.id)
+                val isSelected = selectedSongPaths.contains(song.data)
                 binding.ivSelectionCheck.setImageResource(
                     if (isSelected) R.drawable.ic_checkbox_selected else R.drawable.ic_checkbox_unselected
                 )
@@ -234,7 +234,7 @@ class SongAdapter(
         override fun areItemsTheSame(oldItem: SongListItem, newItem: SongListItem): Boolean {
             return when {
                 oldItem is SongListItem.Header && newItem is SongListItem.Header -> oldItem.letter == newItem.letter
-                oldItem is SongListItem.SongItem && newItem is SongListItem.SongItem -> oldItem.song.id == newItem.song.id
+                oldItem is SongListItem.SongItem && newItem is SongListItem.SongItem -> oldItem.song.data == newItem.song.data
                 else -> false
             }
         }

@@ -13,6 +13,7 @@
 #include "FftProcessor.h"
 #include "Freeverb.h"
 #include "BauerCrossfeed.h"
+#include "BinauralSpatializer.h"
 
 namespace musicdeck {
 
@@ -58,7 +59,12 @@ public:
     void setKaraokeEnabled(bool enabled);
 
     /**
-     * Sets the Virtualizer (Spatial Soundstage) strength.
+     * Enables or disables Sound Check (automatic loudness normalization).
+     */
+    void setSoundCheckEnabled(bool enabled);
+
+    /**
+     * Sets the 3D Binaural Spatializer strength.
      * @param strength Normalized value from 0.0f to 1.0f.
      */
     void setVirtualizerStrength(float strength);
@@ -115,6 +121,8 @@ public:
 private:
     void updateFilters_locked();
     void updateHeadroom_locked();
+    void updateEffectMix_locked();
+    inline void applySoundCheckOutput(float& left, float& right);
 
     int mSampleRate = 44100;
     bool mEnabled = true;
@@ -126,8 +134,18 @@ private:
     float mBandGains[NUM_EQ_BANDS] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     float mBassBoostGainDb = 0.0f;
     float mVolumeBoostDb = 0.0f;
-    float mVirtualizerStrength = 0.0f;
     bool mKaraokeEnabled = false;
+    // Crossfeed targets before shared-budget scaling
+    float mVirtualizerTarget = 0.0f;
+    float mCrossfeedTarget = 0.0f;
+
+    // Sound Check (track-to-track loudness normalization)
+    bool mSoundCheckEnabled = false;
+    double mSoundCheckPowerSum = 0.0;
+    long long mSoundCheckFrameCount = 0;
+    float mSoundCheckGain = 1.0f;
+    float mSoundCheckTargetGain = 1.0f;
+    float mSoundCheckGainCoeff = 0.00002f;
 
     // Dynamic Headroom Compensation
     float mTargetHeadroomLinear = 1.0f;
@@ -148,9 +166,8 @@ private:
     // Output Coupled Stereo Limiter
     Limiter mLimiter;
 
-    // Spatializer delay line history
-    float mPrevLeft = 0.0f;
-    float mPrevRight = 0.0f;
+    // 3D Binaural Spatializer (ITD + head shadow)
+    BinauralSpatializer mSpatializer;
 
     // Atmospheric Algorithmic Reverb (Freeverb)
     Freeverb mReverb;

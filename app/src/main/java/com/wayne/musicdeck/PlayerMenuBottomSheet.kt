@@ -321,25 +321,10 @@ class PlayerMenuBottomSheet : BottomSheetDialogFragment() {
         soundCheckSwitch.isChecked = settingsManager.isSoundCheckEnabled
 
         soundCheckSwitch.setOnCheckedChangeListener { _, isChecked ->
-            settingsManager.isSoundCheckEnabled = isChecked
+            AudioEffectManager.setSoundCheckEnabled(isChecked, requireContext())
             if (isChecked) {
-                // Apply safe hearing limit immediately if volume is high
-                val audioManager = requireContext().getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
-                if (audioManager != null) {
-                    val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-                    val safeLimit = (maxVol * 0.8f).toInt()
-                    val curVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-                    if (curVol > safeLimit) {
-                        audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, safeLimit, android.media.AudioManager.FLAG_SHOW_UI)
-                    }
-                }
-                // Reset LoudnessEnhancer to 0 gain - normalized output
-                AudioEffectManager.setVolumeBoostGain(0, requireContext())
-                DeckToast.show(view, "Sound Check on - volume normalized", R.drawable.ic_sound_check)
+                DeckToast.show(view, "Sound Check on - loudness normalized", R.drawable.ic_sound_check)
             } else {
-                // Restore user's saved volume boost
-                val savedGain = AudioEffectManager.getSavedVolumeBoostGain(requireContext())
-                AudioEffectManager.setVolumeBoostGain(savedGain, requireContext())
                 DeckToast.show(view, "Sound Check off", R.drawable.ic_sound_check)
             }
         }

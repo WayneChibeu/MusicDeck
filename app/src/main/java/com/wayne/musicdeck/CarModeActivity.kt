@@ -245,13 +245,8 @@ class CarModeActivity : AppCompatActivity() {
             }
             val artUri = if (customCoverPath != null) {
                 android.net.Uri.fromFile(java.io.File(customCoverPath))
-            } else if (song.albumId > 0 && song.album != "Unknown Album") {
-                android.content.ContentUris.withAppendedId(
-                    android.net.Uri.parse("content://media/external/audio/album_art"),
-                    song.albumId
-                )
             } else {
-                song.uri
+                song.albumArtUri() ?: song.uri
             }
 
             MediaItem.Builder()
@@ -382,11 +377,8 @@ class CarModeActivity : AppCompatActivity() {
             java.io.File(currentPath)
         } else if (song != null && java.io.File(song.data).exists()) {
             java.io.File(song.data)
-        } else if (song != null && song.albumId > 0 && song.album != "Unknown Album") {
-            android.content.ContentUris.withAppendedId(
-                android.net.Uri.parse("content://media/external/audio/album_art"),
-                song.albumId
-            )
+        } else if (song != null) {
+            song.albumArtUri() ?: song.uri
         } else {
             mediaItem?.mediaMetadata?.artworkUri ?: R.drawable.default_album_art
         }

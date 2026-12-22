@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity() {
                 viewModel.playPlaylist(artistSongs, index)
             }
             isViewingAlbumDetails -> {
-                val albumSongs = viewModel.songs.value?.filter { it.albumId == song.albumId } ?: emptyList()
+                val albumSongs = viewModel.songs.value?.filter { it.albumKey == song.albumKey } ?: emptyList()
                 val index = albumSongs.indexOfFirst { it.data == song.data }.coerceAtLeast(0)
                 viewModel.playPlaylist(albumSongs, index)
             }
@@ -66,29 +66,29 @@ class MainActivity : AppCompatActivity() {
     }
     
     // Modern ActivityResultLauncher for MediaStore delete requests (Android 11+)
-    private var pendingDeleteSongIds: List<Long>? = null
+    private var pendingDeleteSongPaths: List<String>? = null
 
     private val deleteRequestLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
             viewModel.loadSongs()
-            val batchIds = pendingDeleteSongIds
-            if (!batchIds.isNullOrEmpty()) {
-                batchIds.forEach { viewModel.onSongDeleted(it) }
-                pendingDeleteSongIds = null
-                android.widget.Toast.makeText(this, "Deleted ${batchIds.size} tracks", android.widget.Toast.LENGTH_SHORT).show()
+            val batchPaths = pendingDeleteSongPaths
+            if (!batchPaths.isNullOrEmpty()) {
+                batchPaths.forEach { viewModel.onSongDeleted(it) }
+                pendingDeleteSongPaths = null
+                android.widget.Toast.makeText(this, "Deleted ${batchPaths.size} tracks", android.widget.Toast.LENGTH_SHORT).show()
             } else {
-                viewModel.pendingDeleteSongId?.let { 
+                viewModel.pendingDeleteSongPath?.let { 
                     viewModel.onSongDeleted(it)
                     android.widget.Toast.makeText(this, "Queue updated!", android.widget.Toast.LENGTH_SHORT).show()
                 }
-                viewModel.pendingDeleteSongId = null
+                viewModel.pendingDeleteSongPath = null
                 android.widget.Toast.makeText(this, "Deleted!", android.widget.Toast.LENGTH_SHORT).show()
             }
         } else {
-             viewModel.pendingDeleteSongId = null
-             pendingDeleteSongIds = null
+             viewModel.pendingDeleteSongPath = null
+             pendingDeleteSongPaths = null
         }
     }
     
@@ -96,7 +96,7 @@ class MainActivity : AppCompatActivity() {
 
     fun deleteSong(song: Song) {
         try {
-            viewModel.pendingDeleteSongId = song.id
+            viewModel.pendingDeleteSongPath = song.data
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                  val uriList = listOf(song.uri)
                  val pendingIntent = android.provider.MediaStore.createDeleteRequest(contentResolver, uriList)
@@ -107,8 +107,8 @@ class MainActivity : AppCompatActivity() {
                      contentResolver.delete(song.uri, null, null)
                      android.widget.Toast.makeText(this, "Deleted ${song.title}", android.widget.Toast.LENGTH_SHORT).show()
                      viewModel.loadSongs()
-                     viewModel.onSongDeleted(song.id)
-                     viewModel.pendingDeleteSongId = null
+                     viewModel.onSongDeleted(song.data)
+                     viewModel.pendingDeleteSongPath = null
                  } catch (e: android.app.RecoverableSecurityException) {
                      val request = androidx.activity.result.IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build()
                      deleteRequestLauncher.launch(request)
@@ -117,19 +117,19 @@ class MainActivity : AppCompatActivity() {
                 contentResolver.delete(song.uri, null, null)
                 android.widget.Toast.makeText(this, "Deleted ${song.title}", android.widget.Toast.LENGTH_SHORT).show()
                 viewModel.loadSongs()
-                viewModel.onSongDeleted(song.id)
-                viewModel.pendingDeleteSongId = null
+                viewModel.onSongDeleted(song.data)
+                viewModel.pendingDeleteSongPath = null
             }
         } catch (e: Exception) {
-            viewModel.pendingDeleteSongId = null
+            viewModel.pendingDeleteSongPath = null
             android.widget.Toast.makeText(this, "Failed to delete: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
     fun deleteMultipleSongs(songs: List<Song>) {
         if (songs.isEmpty()) return
-        val songIds = songs.map { it.id }
-        pendingDeleteSongIds = songIds
+        val songPaths = songs.map { it.data }
+        pendingDeleteSongPaths = songPaths
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                 val uriList = songs.map { it.uri }
@@ -141,18 +141,18 @@ class MainActivity : AppCompatActivity() {
                 for (song in songs) {
                     try {
                         contentResolver.delete(song.uri, null, null)
-                        viewModel.onSongDeleted(song.id)
+                        viewModel.onSongDeleted(song.data)
                         deletedCount++
                     } catch (e: Exception) {
                         // ignore individual failure
                     }
                 }
                 viewModel.loadSongs()
-                pendingDeleteSongIds = null
+                pendingDeleteSongPaths = null
                 android.widget.Toast.makeText(this, "Deleted $deletedCount of ${songs.size} songs", android.widget.Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
-            pendingDeleteSongIds = null
+            pendingDeleteSongPaths = null
             android.widget.Toast.makeText(this, "Failed to delete: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -477,7 +477,7 @@ class MainActivity : AppCompatActivity() {
             when (action) {
                 "show_menu" -> showPlaylistSongOptions(song)
                 "details" -> showSongDetailsDialog(song)
-                "edit" -> TagEditorFragment.newInstance(song.id).show(supportFragmentManager, "TagEditor")
+                "edit" -> TagEditorFragment.newInstance(song.data).show(supportFragmentManager, "TagEditor")
                 "add_to_playlist" -> showAddToPlaylistDialog(song)
                 "remove_from_playlist" -> { /* Handled in PlaylistDetailFragment usually, but if here... */ }
                 "delete" -> showDeleteConfirmationDialog(song)
@@ -651,7 +651,7 @@ class MainActivity : AppCompatActivity() {
             isViewingPlaylistDetails = false
             playlistTouchHelper?.attachToRecyclerView(null)
             
-            val albumSongs = viewModel.songs.value?.filter { it.albumId == album.id } ?: emptyList()
+            val albumSongs = viewModel.songs.value?.filter { it.albumId == album.id && it.volumeName == album.volumeName } ?: emptyList()
             // Sort by track number if available, but we don't parse it yet. Default to title.
             adapter.submitList(processHeaders(albumSongs))
             binding.recyclerView.adapter = adapter
@@ -1202,7 +1202,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.selectionHeader.btnSelectAll.setOnClickListener {
             val totalSongs = adapter.currentList.count { it is SongListItem.SongItem }
-            if (adapter.selectedSongIds.size == totalSongs && totalSongs > 0) {
+            if (adapter.selectedSongPaths.size == totalSongs && totalSongs > 0) {
                 adapter.deselectAll()
             } else {
                 adapter.selectAll()
@@ -1782,7 +1782,7 @@ class MainActivity : AppCompatActivity() {
         
         // Edit Info - NEW
         view.findViewById<android.widget.TextView>(R.id.action_edit_info).setOnClickListener {
-            TagEditorFragment.newInstance(song.id).show(supportFragmentManager, "TagEditor")
+            TagEditorFragment.newInstance(song.data).show(supportFragmentManager, "TagEditor")
             dialog.dismiss()
         }
 
@@ -1795,7 +1795,7 @@ class MainActivity : AppCompatActivity() {
             hideSongView.visibility = android.view.View.GONE
             unhideSongView.visibility = android.view.View.VISIBLE
             unhideSongView.setOnClickListener {
-                viewModel.unhideSong(song.id)
+                viewModel.unhideSong(song.data)
                 android.widget.Toast.makeText(this, "\"${song.title}\" is back!", android.widget.Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
@@ -1804,7 +1804,7 @@ class MainActivity : AppCompatActivity() {
             hideSongView.visibility = android.view.View.VISIBLE
             unhideSongView.visibility = android.view.View.GONE
             hideSongView.setOnClickListener {
-                viewModel.hideSong(song.id)
+                viewModel.hideSong(song.data)
                 android.widget.Toast.makeText(this, "\"${song.title}\" hidden", android.widget.Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }
@@ -1853,7 +1853,7 @@ class MainActivity : AppCompatActivity() {
     
     private fun showEditSongOptions(song: Song) {
         // Direct launch to Tag Editor - no intermediate dialog
-        TagEditorFragment.newInstance(song.id).show(supportFragmentManager, "TagEditor")
+        TagEditorFragment.newInstance(song.data).show(supportFragmentManager, "TagEditor")
     }
 
     private var playlistDialogObserver: androidx.lifecycle.Observer<List<com.wayne.musicdeck.data.Playlist>>? = null
@@ -1910,16 +1910,7 @@ class MainActivity : AppCompatActivity() {
         val extension = song.data.substringAfterLast('.', "").uppercase()
         tvMeta.text = if (extension.isNotEmpty() && extension.length <= 4) extension else "AUDIO"
         
-        val albumArtUri = android.content.ContentUris.withAppendedId(
-            android.net.Uri.parse("content://media/external/audio/album_art"),
-            song.albumId
-        )
-        ivArt.load(albumArtUri) {
-            crossfade(true)
-            placeholder(R.drawable.default_album_art)
-            error(R.drawable.default_album_art)
-            transformations(RoundedCornersTransformation(10f))
-        }
+        ivArt.loadAlbumArt(song.albumArtUri() ?: song.uri, 10f)
         
         val btnCancel = dialogView.findViewById<android.view.View>(R.id.btnCancel)
         val btnDelete = dialogView.findViewById<android.view.View>(R.id.btnDelete)

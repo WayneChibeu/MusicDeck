@@ -41,7 +41,8 @@ class HistoryBottomSheetFragment : BottomSheetDialogFragment() {
                 
                 // Map entries to songs
                 val historyWithSongs = entries.mapNotNull { entry ->
-                    val song = allSongs.find { it.id == entry.songId }
+                    // Match by file path. Old history rows have no path, so fall back to the song ID.
+                    val song = allSongs.find { it.data == entry.songPath } ?: allSongs.find { it.id == entry.songId }
                     if (song != null) Pair(entry, song) else null
                 }
                 
@@ -55,8 +56,8 @@ class HistoryBottomSheetFragment : BottomSheetDialogFragment() {
                     btnClearHistory.visibility = View.VISIBLE
                     
                     val adapter = HistoryAdapter(historyWithSongs) { song ->
-                        val songsList = historyWithSongs.map { it.second }.distinctBy { it.id }
-                        val index = songsList.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+                        val songsList = historyWithSongs.map { it.second }.distinctBy { it.data }
+                        val index = songsList.indexOfFirst { it.data == song.data }.coerceAtLeast(0)
                         viewModel.playPlaylist(songsList, index)
                         dismiss()
                     }

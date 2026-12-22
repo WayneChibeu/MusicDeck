@@ -697,10 +697,6 @@ class MusicService : MediaLibraryService() {
                     saveCurrentQueueState()
                 }
 
-                // Sound Check: Automatically normalize volume to safe hearing level
-                if (settingsManager.isSoundCheckEnabled) {
-                    applySoundCheckVolumeLimit()
-                }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 updateWidget(activeDeck)
@@ -712,11 +708,6 @@ class MusicService : MediaLibraryService() {
                         volumeManager.resetVolume()
                     }
                     suppressFadeIn = false
-
-                    // Sound Check: Automatically normalize volume to safe hearing level
-                    if (settingsManager.isSoundCheckEnabled) {
-                        applySoundCheckVolumeLimit()
-                    }
 
                     startPlayCountHeartbeat(activeDeck.currentMediaItem)
                     startPlaybackPositionHeartbeat()
@@ -792,20 +783,6 @@ class MusicService : MediaLibraryService() {
         
         val notificationProvider = CustomNotificationProvider(this)
         setMediaNotificationProvider(notificationProvider)
-    }
-
-    private fun applySoundCheckVolumeLimit() {
-        try {
-            val audioManager = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
-            val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-            val safeLimit = (maxVol * 0.8f).toInt()
-            val curVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-            if (curVol > safeLimit) {
-                audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, safeLimit, 0)
-            }
-        } catch (e: Exception) {
-            android.util.Log.w("MusicService", "Failed to apply Sound Check volume limit", e)
-        }
     }
 
     /**
@@ -948,7 +925,7 @@ class MusicService : MediaLibraryService() {
             playCountDao.incrementPlayCount(filePath)
             
             if (settingsManager.isInsightsEnabled) {
-                playHistoryDao.insertPlay(com.wayne.musicdeck.data.PlayHistoryEntry(songId = songId))
+                playHistoryDao.insertPlay(com.wayne.musicdeck.data.PlayHistoryEntry(songId = songId, songPath = filePath))
             }
             android.util.Log.d("MusicService", "Play counted for path: $filePath (30s heartbeat reached)")
         }
@@ -1935,14 +1912,11 @@ class MusicService : MediaLibraryService() {
                 val albumId = cursor.getLong(albumIdCol)
                 val data = cursor.getString(dataCol) ?: ""
 
-                val artUri = android.content.ContentUris.withAppendedId(
-                    android.net.Uri.parse("content://media/external/audio/albumart"),
-                    albumId
-                )
                 val contentUri = android.content.ContentUris.withAppendedId(
                     collection,
                     id
                 )
+                val artUri = buildAlbumArtUri(volumeName, albumId) ?: contentUri
                 if (!seenSongs.add(volumeName to id)) continue
 
                 val mediaItem = androidx.media3.common.MediaItem.Builder()
@@ -1974,7 +1948,8 @@ class MusicService : MediaLibraryService() {
     }
 
     private fun getRecentSongsMediaItems(limit: Int = 50): List<androidx.media3.common.MediaItem> {
-        val results = mutableListOf<androidx.media3.common.MediaItem>()
+        // Keep DATE_ADDED with each item so we can sort across all volumes before applying the limit
+        val results = mutableListOf<Pair<Long, androidx.media3.common.MediaItem>>()
         val seenSongs = mutableSetOf<Pair<String, Long>>()
         val projection = arrayOf(
             android.provider.MediaStore.Audio.Media._ID,
@@ -1982,7 +1957,8 @@ class MusicService : MediaLibraryService() {
             android.provider.MediaStore.Audio.Media.ARTIST,
             android.provider.MediaStore.Audio.Media.ALBUM,
             android.provider.MediaStore.Audio.Media.ALBUM_ID,
-            android.provider.MediaStore.Audio.Media.DATA
+            android.provider.MediaStore.Audio.Media.DATA,
+            android.provider.MediaStore.Audio.Media.DATE_ADDED
         )
         val selection = "(${android.provider.MediaStore.Audio.Media.DURATION} > 1000 OR ${android.provider.MediaStore.Audio.Media.DURATION} = 0 OR ${android.provider.MediaStore.Audio.Media.DURATION} IS NULL)"
         for (volumeName in getAudioVolumeNames()) {
@@ -1992,7 +1968,7 @@ class MusicService : MediaLibraryService() {
                 projection,
                 selection,
                 null,
-                "${android.provider.MediaStore.Audio.Media.DATE_ADDED} DESC LIMIT $limit"
+                "${android.provider.MediaStore.Audio.Media.DATE_ADDED} DESC"
             )?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media._ID)
             val titleCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.TITLE)
@@ -2000,6 +1976,7 @@ class MusicService : MediaLibraryService() {
             val albumCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ALBUM)
             val albumIdCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.ALBUM_ID)
             val dataCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DATA)
+            val dateAddedCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DATE_ADDED)
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idCol)
@@ -2008,15 +1985,13 @@ class MusicService : MediaLibraryService() {
                 val album = cursor.getString(albumCol) ?: ""
                 val albumId = cursor.getLong(albumIdCol)
                 val data = cursor.getString(dataCol) ?: ""
+                val dateAdded = cursor.getLong(dateAddedCol)
 
-                val artUri = android.content.ContentUris.withAppendedId(
-                    android.net.Uri.parse("content://media/external/audio/albumart"),
-                    albumId
-                )
                 val contentUri = android.content.ContentUris.withAppendedId(
                     collection,
                     id
                 )
+                val artUri = buildAlbumArtUri(volumeName, albumId) ?: contentUri
                 if (!seenSongs.add(volumeName to id)) continue
 
                 val mediaItem = androidx.media3.common.MediaItem.Builder()
@@ -2040,11 +2015,12 @@ class MusicService : MediaLibraryService() {
                     )
                     .build()
 
-                results.add(mediaItem)
+                results.add(dateAdded to mediaItem)
             }
             }
         }
-        return results
+        // Apply the limit only once, after merging and sorting results across all volumes
+        return results.sortedByDescending { it.first }.take(limit).map { it.second }
     }
 
     private suspend fun getSongsForPlaylistMediaItems(playlistId: Long): List<androidx.media3.common.MediaItem> {
@@ -2092,14 +2068,11 @@ class MusicService : MediaLibraryService() {
                 val albumId = cursor.getLong(albumIdCol)
                 val data = cursor.getString(dataCol) ?: ""
 
-                val artUri = android.content.ContentUris.withAppendedId(
-                    android.net.Uri.parse("content://media/external/audio/albumart"),
-                    albumId
-                )
                 val contentUri = android.content.ContentUris.withAppendedId(
                     collection,
                     id
                 )
+                val artUri = buildAlbumArtUri(volumeName, albumId) ?: contentUri
 
                 return androidx.media3.common.MediaItem.Builder()
                     .setMediaId(data)
@@ -2208,14 +2181,11 @@ class MusicService : MediaLibraryService() {
         // Build MediaItems: matched songs first, then the rest for queue
         for (song in allSongs) {
             if (song.score > 0 || results.isEmpty()) {
-                val artUri = android.content.ContentUris.withAppendedId(
-                    android.net.Uri.parse("content://media/external/audio/albumart"),
-                    song.albumId
-                )
                 val contentUri = android.content.ContentUris.withAppendedId(
                     getAudioCollection(song.volumeName),
                     song.id
                 )
+                val artUri = buildAlbumArtUri(song.volumeName, song.albumId) ?: contentUri
                 
                 val mediaItem = androidx.media3.common.MediaItem.Builder()
                     .setMediaId(song.data)

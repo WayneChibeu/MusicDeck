@@ -17,6 +17,7 @@ import coil.transform.RoundedCornersTransformation
 import com.wayne.musicdeck.MainViewModel
 import com.wayne.musicdeck.R
 import com.wayne.musicdeck.Song
+import com.wayne.musicdeck.albumArtUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -74,7 +75,7 @@ object InsightsShareHelper {
                 val match = localSongs.find {
                     it.title.equals(songEntity.title, ignoreCase = true) &&
                     it.artist.equals(songEntity.artist, ignoreCase = true)
-                } ?: localSongs.find { it.id == songEntity.id }
+                } ?: localSongs.find { it.data == songEntity.data }
 
                 if (match != null) {
                     try {
@@ -89,10 +90,7 @@ object InsightsShareHelper {
                         
                         // Try 2: MediaStore album art URI if embedded was empty
                         if (result !is SuccessResult) {
-                            val albumArtUri = android.content.ContentUris.withAppendedId(
-                                android.net.Uri.parse("content://media/external/audio/albumart"),
-                                match.albumId
-                            )
+                            val albumArtUri = match.albumArtUri()
                             val uriRequest = ImageRequest.Builder(activity)
                                 .data(albumArtUri)
                                 .transformations(RoundedCornersTransformation(20f))

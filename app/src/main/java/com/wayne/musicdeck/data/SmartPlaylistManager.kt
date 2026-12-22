@@ -22,7 +22,7 @@ class SmartPlaylistManager(
             pc.playCount.toDouble() * Math.pow(0.95, daysSinceLastPlay.toDouble())
         }
             .take(30)
-            .mapNotNull { pc -> allSongs.find { it.id == pc.songId } }
+            .mapNotNull { pc -> allSongs.find { it.data == pc.filePath } }
     }
 
     fun getForgottenGems(): List<Song> {
@@ -31,7 +31,7 @@ class SmartPlaylistManager(
         return playCounts.filter { it.playCount > 5 && it.lastPlayed < twoWeeksAgo }
             .sortedByDescending { it.playCount }
             .take(20)
-            .mapNotNull { pc -> allSongs.find { it.id == pc.songId } }
+            .mapNotNull { pc -> allSongs.find { it.data == pc.filePath } }
     }
     
     fun getChillMode(): List<Song> {

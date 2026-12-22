@@ -8,6 +8,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Virtualizer
 import android.util.Log
 import com.wayne.musicdeck.audio.NativeAudioEngine
+import com.wayne.musicdeck.utils.SettingsManager
 
 object AudioEffectManager {
     private const val TAG = "AudioEffectManager"
@@ -139,9 +140,12 @@ object AudioEffectManager {
         val bassProgress = prefs.getInt("bass_boost_strength", 0)
         NativeAudioEngine.setBassBoost(bassProgress / 1000f)
 
-        // Restore Volume Boost into Native C++ DSP Engine
+        // Restore Sound Check and Volume Boost into Native C++ DSP Engine.
+        // When Sound Check is on, loudness normalization runs and volume boost is held at 0.
+        val soundCheck = SettingsManager(context).isSoundCheckEnabled
+        NativeAudioEngine.setSoundCheckEnabled(soundCheck)
         val gainmB = prefs.getInt("volume_boost_gain", 0)
-        NativeAudioEngine.setVolumeBoost(gainmB / 100f)
+        NativeAudioEngine.setVolumeBoost(if (soundCheck) 0f else gainmB / 100f)
 
         // Restore Virtualizer (3D Audio) into Native C++ DSP Engine
         val virtStrength = prefs.getInt("virtualizer_strength", 0)
@@ -260,7 +264,10 @@ object AudioEffectManager {
     fun setVolumeBoostGain(gainmB: Int, context: Context, saveToPrefs: Boolean = true) {
         // Translate millibels to decibels: 100 mB = 1.0 dB
         val gainDb = gainmB / 100f
-        NativeAudioEngine.setVolumeBoost(gainDb)
+        // While Sound Check is on, keep the boost at 0 but still remember the user's value
+        if (!SettingsManager(context).isSoundCheckEnabled) {
+            NativeAudioEngine.setVolumeBoost(gainDb)
+        }
 
         if (saveToPrefs) {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -351,6 +358,14 @@ object AudioEffectManager {
     fun isExtremeBassEnabled(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean("extreme_bass_enabled", false)
+    }
+
+    fun setSoundCheckEnabled(enabled: Boolean, context: Context) {
+        SettingsManager(context).isSoundCheckEnabled = enabled
+        NativeAudioEngine.setSoundCheckEnabled(enabled)
+        // Hold the saved volume boost back while Sound Check is on, restore it when off
+        val savedGain = getSavedVolumeBoostGain(context)
+        NativeAudioEngine.setVolumeBoost(if (enabled) 0f else savedGain / 100f)
     }
 
     fun setKaraokeEnabled(enabled: Boolean, context: Context) {

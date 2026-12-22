@@ -49,7 +49,7 @@ class MainViewModel(
         set(value) { settingsManager.lastPlayedPosition = value }
         
     // Pending Delete State (survives Activity recreation)
-    var pendingDeleteSongId: Long? = null
+    var pendingDeleteSongPath: String? = null
 
     fun saveSearchQuery(query: String) {
         val history = getSearchHistory().toMutableList()
@@ -162,7 +162,7 @@ class MainViewModel(
         _favorites.addSource(newSource) { playlistSongs ->
             // Convert PlaylistSong IDs to actual Song objects
             val allSongs = originalSongs.ifEmpty { _songs.value ?: emptyList() }
-            val favs = playlistSongs.mapNotNull { ps -> allSongs.find { it.id == ps.songId } }
+            val favs = playlistSongs.mapNotNull { ps -> allSongs.find { it.data == ps.songPath } }
             _favorites.value = favs
         }
     }
@@ -171,7 +171,7 @@ class MainViewModel(
     private fun refreshFavoritesList() {
         favoritesLiveDataSource?.value?.let { playlistSongs ->
             val allSongs = originalSongs.ifEmpty { _songs.value ?: emptyList() }
-            val favs = playlistSongs.mapNotNull { ps -> allSongs.find { it.id == ps.songId } }
+            val favs = playlistSongs.mapNotNull { ps -> allSongs.find { it.data == ps.songPath } }
             _favorites.value = favs
         }
     }
@@ -256,7 +256,7 @@ class MainViewModel(
         return playlistRepository.getSongsForPlaylistLive(playlistId).map { playlistSongs ->
             val allSongs = originalSongs 
             playlistSongs.mapNotNull { pSong ->
-                allSongs.find { it.id == pSong.songId }
+                allSongs.find { it.data == pSong.songPath }
             }
         }
     }
@@ -268,7 +268,7 @@ class MainViewModel(
             val paths = mutableListOf<String>()
             
             for (ps in pSongs) {
-                val song = allSongs.find { it.id == ps.songId }
+                val song = allSongs.find { it.data == ps.songPath }
                 if (song != null) {
                     val customCoverPath = customCoverRepository.getCustomCover(song.data)
                     if (customCoverPath != null) {
@@ -284,19 +284,17 @@ class MainViewModel(
         }
     }
 
+    /** Custom cover first, then volume-aware MediaStore album art, then the song URI. */
+    private fun artworkUriFor(song: Song): Uri {
+        customCoverRepository.getCustomCover(song.data)?.let { path ->
+            return Uri.fromFile(java.io.File(path))
+        }
+        return song.albumArtUri() ?: song.uri
+    }
+
     private fun createMediaItems(songs: List<Song>): List<androidx.media3.common.MediaItem> {
         return songs.map { song ->
-            val customCoverPath = song.data.let { path -> customCoverRepository.getCustomCover(path) }
-            val artUri = if (customCoverPath != null) {
-                android.net.Uri.fromFile(java.io.File(customCoverPath))
-            } else if (song.albumId > 0 && song.album != "Unknown Album") {
-                android.content.ContentUris.withAppendedId(
-                    android.net.Uri.parse("content://media/external/audio/album_art"),
-                    song.albumId
-                )
-            } else {
-                song.uri
-            }
+            val artUri = artworkUriFor(song)
 
             androidx.media3.common.MediaItem.Builder()
                 .setMediaId(song.data)
@@ -530,10 +528,10 @@ class MainViewModel(
         val sortedSongs = songsWithOverrides.sortedWith(titleComparator)
         
         // Partition into visible and hidden songs
-        val hiddenIds = withContext(Dispatchers.IO) {
-            hiddenSongDao.getHiddenSongIds().toSet()
+        val hiddenPaths = withContext(Dispatchers.IO) {
+            hiddenSongDao.getHiddenSongPaths().toSet()
         }
-        val (hiddenList, visibleList) = sortedSongs.partition { it.id in hiddenIds }
+        val (hiddenList, visibleList) = sortedSongs.partition { it.data in hiddenPaths }
         
         originalSongs = visibleList
         _songs.postValue(visibleList)
@@ -569,23 +567,28 @@ class MainViewModel(
     private fun generateArtistsList(songs: List<Song>) {
         val artistMap = songs.groupBy { it.artist }
         val artistsList = artistMap.map { (artistName, artistSongs) ->
+            val first = artistSongs.first()
             Artist(
                 name = artistName,
                 songCount = artistSongs.size,
-                album_artId = artistSongs.firstOrNull()?.albumId ?: 0L
+                album_artId = first.albumId,
+                volumeName = first.volumeName
             )
         }.sortedBy { it.name.lowercase() }
         _artists.postValue(artistsList)
     }
     
     private fun generateAlbumsList(songs: List<Song>) {
-        val albumMap = songs.groupBy { it.albumId }
-        val albumsList = albumMap.map { (albumId, albumSongs) ->
+        // Group by volume and album ID, because two volumes can use the same album ID
+        val albumMap = songs.groupBy { it.albumKey }
+        val albumsList = albumMap.map { (_, albumSongs) ->
+            val first = albumSongs.first()
             Album(
-                id = albumId,
-                name = albumSongs.firstOrNull()?.album ?: "Unknown Album",
-                artist = albumSongs.firstOrNull()?.artist ?: "Unknown Artist",
-                songCount = albumSongs.size
+                id = first.albumId,
+                name = first.album,
+                artist = first.artist,
+                songCount = albumSongs.size,
+                volumeName = first.volumeName
             )
         }.sortedBy { it.name.lowercase() }
         _albums.postValue(albumsList)
@@ -668,24 +671,13 @@ class MainViewModel(
     fun playSong(song: Song) {
         val controller = mediaController.value ?: return
         val currentList = _songs.value ?: return
-        val startIndex = currentList.indexOfFirst { it.id == song.id }
+        val startIndex = currentList.indexOfFirst { it.data == song.data }
         
         if (startIndex == -1) return
 
         // Convert Song objects to MediaItems
         val mediaItems = currentList.map { it ->
-            val customCoverPath = it.data.let { path -> customCoverRepository.getCustomCover(path) }
-            val artUri = if (customCoverPath != null) {
-                Uri.fromFile(java.io.File(customCoverPath))
-            } else if (it.albumId > 0 && it.album != "Unknown Album") {
-                ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/album_art"),
-                    it.albumId
-                )
-            } else {
-                // Fallback: Use the file URI itself if system album_art is unavailable or generic
-                it.uri 
-            }
+            val artUri = artworkUriFor(it)
 
             MediaItem.Builder()
                 .setMediaId(it.data)
@@ -718,14 +710,7 @@ class MainViewModel(
     
     fun playNext(song: Song) {
         val controller = mediaController.value ?: return
-        val customCoverPath = customCoverRepository.getCustomCover(song.data)
-        val artUri = if (customCoverPath != null) {
-            Uri.fromFile(java.io.File(customCoverPath))
-        } else if (song.albumId > 0 && song.album != "Unknown Album") {
-            ContentUris.withAppendedId(Uri.parse("content://media/external/audio/album_art"), song.albumId)
-        } else {
-            song.uri 
-        }
+        val artUri = artworkUriFor(song)
 
         val mediaItem = MediaItem.Builder()
             .setMediaId(song.data)
@@ -751,14 +736,7 @@ class MainViewModel(
 
     fun addToQueue(song: Song) {
         val controller = mediaController.value ?: return
-        val customCoverPath = customCoverRepository.getCustomCover(song.data)
-        val artUri = if (customCoverPath != null) {
-            Uri.fromFile(java.io.File(customCoverPath))
-        } else if (song.albumId > 0 && song.album != "Unknown Album") {
-            ContentUris.withAppendedId(Uri.parse("content://media/external/audio/album_art"), song.albumId)
-        } else {
-            song.uri 
-        }
+        val artUri = artworkUriFor(song)
 
         val mediaItem = MediaItem.Builder()
             .setMediaId(song.data)
@@ -789,17 +767,7 @@ class MainViewModel(
         if (startIndex == -1) return
 
         val mediaItems = currentList.map { it ->
-            val customCoverPath = it.data.let { path -> customCoverRepository.getCustomCover(path) }
-            val artUri = if (customCoverPath != null) {
-                Uri.fromFile(java.io.File(customCoverPath))
-            } else if (it.albumId > 0 && it.album != "Unknown Album") {
-                ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/album_art"),
-                    it.albumId
-                )
-            } else {
-                it.uri
-            }
+            val artUri = artworkUriFor(it)
 
             MediaItem.Builder()
                 .setMediaId(it.data)
@@ -885,12 +853,12 @@ class MainViewModel(
             
             // Map counts to songs
             val songCounts = allPlayCounts.mapNotNull { pc ->
-                allSongs.find { it.id == pc.songId }?.let { it to pc.playCount }
+                allSongs.find { it.data == pc.filePath }?.let { it to pc.playCount }
             }.sortedByDescending { it.second }.take(5)
 
             // Aggregate by Artist
             val artistCounts = allPlayCounts.mapNotNull { pc ->
-                allSongs.find { it.id == pc.songId }?.let { it.artist to pc.playCount }
+                allSongs.find { it.data == pc.filePath }?.let { it.artist to pc.playCount }
             }.groupBy({ it.first }, { it.second })
                 .mapValues { it.value.sum() }
                 .toList()
@@ -898,7 +866,7 @@ class MainViewModel(
                 .take(3)
 
             val uniqueArtists = allSongs.map { it.artist }.distinct().size
-            val uniqueAlbums = allSongs.map { it.albumId }.distinct().size
+            val uniqueAlbums = allSongs.map { it.albumKey }.distinct().size
 
             _insights.postValue(
                 ListeningInsights(
@@ -1031,23 +999,21 @@ class MainViewModel(
         }
     }
     
-    fun onSongDeleted(songId: Long) {
-        syncQueueOnDelete(songId)
+    fun onSongDeleted(songPath: String) {
+        syncQueueOnDelete(songPath)
     }
     
     // --- Player Queue Synchronization ---
     
-    private fun syncQueueOnDelete(songId: Long) {
+    private fun syncQueueOnDelete(songPath: String) {
         val controller = mediaController.value ?: return
         val timeline = controller.currentTimeline
         if (timeline.isEmpty) return
         
-        // Find all occurrences of the song in the queue
+        // Find all occurrences of the song in the queue by file path (stored as mediaId)
         // We iterate backwards to avoid index shifting issues when removing multiple
         for (i in timeline.windowCount - 1 downTo 0) {
-            val mediaItem = controller.getMediaItemAt(i)
-            val requestSongId = mediaItem.requestMetadata?.extras?.getLong("songId", -1L) ?: -1L
-            if (requestSongId == songId) {
+            if (controller.getMediaItemAt(i).mediaId == songPath) {
                 controller.removeMediaItem(i)
             }
         }
@@ -1078,15 +1044,7 @@ class MainViewModel(
             
             // 2. Build new MediaItems list in the correct sorted order
             val newMediaItems = freshSortedList.map { s ->
-                val customCoverPath = customCoverRepository.getCustomCover(s.data)
-                val artUri = if (customCoverPath != null) {
-                    Uri.fromFile(java.io.File(customCoverPath))
-                } else {
-                    ContentUris.withAppendedId(
-                        Uri.parse("content://media/external/audio/album_art"),
-                        s.albumId
-                    )
-                }
+                val artUri = artworkUriFor(s)
                 
                 MediaItem.Builder()
                     .setMediaId(s.data)
@@ -1124,15 +1082,7 @@ class MainViewModel(
             for (i in 0 until timeline.windowCount) {
                 val mediaItem = controller.getMediaItemAt(i)
                 if (mediaItem.mediaId == song.data) {
-                    val customCoverPath = customCoverRepository.getCustomCover(song.data)
-                    val artUri = if (customCoverPath != null) {
-                        Uri.fromFile(java.io.File(customCoverPath))
-                    } else {
-                        ContentUris.withAppendedId(
-                            Uri.parse("content://media/external/audio/album_art"),
-                            song.albumId
-                        )
-                    }
+                    val artUri = artworkUriFor(song)
 
                     val newMediaItem = MediaItem.Builder()
                         .setMediaId(song.data)
@@ -1372,7 +1322,7 @@ class MainViewModel(
             try {
                 // Copy lyric file to internal storage
                 val inputStream = application.contentResolver.openInputStream(fileUri)
-                val lyricFile = java.io.File(application.filesDir, "manual_lyric_${song.id}.lrc")
+                val lyricFile = java.io.File(application.filesDir, "manual_lyric_${song.data.hashCode()}.lrc")
                 val outputStream = java.io.FileOutputStream(lyricFile)
                 inputStream?.copyTo(outputStream)
                 inputStream?.close()
@@ -1437,28 +1387,28 @@ class MainViewModel(
 
 // --- Hidden Song Management ---
     
-    fun hideSong(songId: Long) {
+    fun hideSong(songPath: String) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                hiddenSongDao.hide(com.wayne.musicdeck.data.HiddenSong(songId = songId))
+                hiddenSongDao.hide(com.wayne.musicdeck.data.HiddenSong(songPath = songPath))
             }
             // Reload to refresh both visible and hidden lists
             loadSongsInternal()
         }
     }
     
-    fun unhideSong(songId: Long) {
+    fun unhideSong(songPath: String) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                hiddenSongDao.unhide(songId)
+                hiddenSongDao.unhide(songPath)
             }
             // Reload to refresh both visible and hidden lists
             loadSongsInternal()
         }
     }
     
-    suspend fun isSongHidden(songId: Long): Boolean {
-        return hiddenSongDao.isHidden(songId)
+    suspend fun isSongHidden(songPath: String): Boolean {
+        return hiddenSongDao.isHidden(songPath)
     }
     
     override fun onCleared() {

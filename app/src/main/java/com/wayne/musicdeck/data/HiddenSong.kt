@@ -5,6 +5,6 @@ import androidx.room.PrimaryKey
 
 @Entity(tableName = "hidden_songs")
 data class HiddenSong(
-    @PrimaryKey val songId: Long,
+    @PrimaryKey val songPath: String,
     val hiddenAt: Long = System.currentTimeMillis()
 )

@@ -1,7 +1,5 @@
 package com.wayne.musicdeck
 
-import android.content.ContentUris
-import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,8 +8,6 @@ import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
-import coil.transform.RoundedCornersTransformation
 
 class ArtistAdapter(
     private val onArtistClick: (Artist) -> Unit
@@ -36,17 +32,7 @@ class ArtistAdapter(
             tvName.text = artist.name
             tvCount.text = "${artist.songCount} songs"
 
-            val albumArtUri = ContentUris.withAppendedId(
-                Uri.parse("content://media/external/audio/album_art"),
-                artist.album_artId
-            )
-
-            ivArt.load(albumArtUri) {
-                crossfade(true)
-                placeholder(R.drawable.default_album_art)
-                error(R.drawable.default_album_art)
-                transformations(RoundedCornersTransformation(8f))
-            }
+            ivArt.loadAlbumArt(buildAlbumArtUri(artist.volumeName, artist.album_artId))
 
             itemView.setOnClickListener { onArtistClick(artist) }
         }

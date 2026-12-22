@@ -24,7 +24,7 @@ class PlaylistDetailAdapter(
     private val onMoreClick: (Song) -> Unit
 ) : ListAdapter<Song, RecyclerView.ViewHolder>(SongDiffCallback()) {
 
-    var currentlyPlayingId: Long = -1L
+    var currentlyPlayingPath: String? = null
         set(value) {
             field = value
             notifyDataSetChanged() // efficient enough for small playlists, typically use payloads for perf
@@ -100,7 +100,7 @@ class PlaylistDetailAdapter(
             tvArtist.text = subtitle
 
             // Highlight if playing
-            val isPlaying = song.id == currentlyPlayingId
+            val isPlaying = song.data == currentlyPlayingPath
             
             if (isPlaying) {
                  val primary = com.google.android.material.color.MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorPrimary, android.graphics.Color.BLACK)
@@ -127,7 +127,7 @@ class PlaylistDetailAdapter(
 
     class SongDiffCallback : DiffUtil.ItemCallback<Song>() {
         override fun areItemsTheSame(oldItem: Song, newItem: Song): Boolean =
-            oldItem.id == newItem.id
+            oldItem.data == newItem.data
 
         override fun areContentsTheSame(oldItem: Song, newItem: Song): Boolean =
             oldItem == newItem

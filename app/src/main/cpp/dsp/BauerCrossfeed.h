@@ -6,6 +6,9 @@
  * based on Benjamin Bauer's acoustic head-shadow model and Boris Mikhaylov's BS2B.
  * Relieves extreme headphone isolation and listener fatigue by recreating the natural
  * acoustic soundstage of nearfield studio monitor loudspeakers.
+ *
+ * Output is normalized so mono bass (DC) gain is 1.0 for every preset.
+ * Preset changes slew the coefficients over ~15 ms instead of jumping, so they do not click.
  */
 
 #ifndef MUSICDECK_BAUER_CROSSFEED_H
@@ -26,24 +29,27 @@ enum class CrossfeedPreset {
 class BauerCrossfeed {
 public:
     BauerCrossfeed() {
+        mSmoothCoeff = 1.0f - std::exp(-1.0f / (0.015f * static_cast<float>(mSampleRate)));
         computeCoefficients();
+        snapCoefficients();
     }
 
     void setSampleRate(int sampleRate) {
         if (sampleRate > 8000 && sampleRate != mSampleRate) {
             mSampleRate = sampleRate;
+            mSmoothCoeff = 1.0f - std::exp(-1.0f / (0.015f * static_cast<float>(mSampleRate)));
             computeCoefficients();
             reset();
         }
     }
 
     void setStrength(float strength) {
-        // Normalized 0.0f (bypassed) to 1.0f (full binaural crossfeed)
-        mStrength = std::clamp(strength, 0.0f, 1.0f);
+        // Normalized 0.0f (bypassed) to 1.0f (full binaural crossfeed). Slew in processSample.
+        mTargetStrength = std::clamp(strength, 0.0f, 1.0f);
     }
 
     float getStrength() const {
-        return mStrength;
+        return mTargetStrength;
     }
 
     void setPreset(CrossfeedPreset preset) {
@@ -67,41 +73,68 @@ public:
         mStateDirR = 0.0f;
         mStateCrossL = 0.0f;
         mStateCrossR = 0.0f;
+        mCurStrength = mTargetStrength;
+        snapCoefficients();
     }
 
     /**
      * Processes a single stereo pair in-place.
      */
     inline void processSample(float& left, float& right) {
-        if (mStrength < 0.001f) return;
+        if (mCurStrength < 0.001f && mTargetStrength < 0.001f) {
+            // Bypassed: clear filter memory so re-enabling cannot pop
+            mCurStrength = 0.0f;
+            mStateDirL = 0.0f;
+            mStateDirR = 0.0f;
+            mStateCrossL = 0.0f;
+            mStateCrossR = 0.0f;
+            snapCoefficients();
+            return;
+        }
+
+        // Slew strength and coefficients to avoid clicks on preset or slider change
+        mCurStrength += mSmoothCoeff * (mTargetStrength - mCurStrength);
+        mCurA1 += mSmoothCoeff * (mTargetA1 - mCurA1);
+        mCurB0Dir += mSmoothCoeff * (mTargetB0Dir - mCurB0Dir);
+        mCurB1Dir += mSmoothCoeff * (mTargetB1Dir - mCurB1Dir);
+        mCurB0Cross += mSmoothCoeff * (mTargetB0Cross - mCurB0Cross);
+        mCurB1Cross += mSmoothCoeff * (mTargetB1Cross - mCurB1Cross);
 
         const float inL = left;
         const float inR = right;
 
-        // Direct path filtering (high-boost shelf)
-        const float dirL = mB0Dir * inL + mStateDirL;
-        mStateDirL = mB1Dir * inL + mA1 * dirL;
+        // Direct path filtering
+        const float dirL = mCurB0Dir * inL + mStateDirL;
+        mStateDirL = mCurB1Dir * inL + mCurA1 * dirL;
 
-        const float dirR = mB0Dir * inR + mStateDirR;
-        mStateDirR = mB1Dir * inR + mA1 * dirR;
+        const float dirR = mCurB0Dir * inR + mStateDirR;
+        mStateDirR = mCurB1Dir * inR + mCurA1 * dirR;
 
         // Crossfeed path filtering (low-pass acoustic shadow)
-        const float crossL = mB0Cross * inL + mStateCrossL;
-        mStateCrossL = mB1Cross * inL + mA1 * crossL;
+        const float crossL = mCurB0Cross * inL + mStateCrossL;
+        mStateCrossL = mCurB1Cross * inL + mCurA1 * crossL;
 
-        const float crossR = mB0Cross * inR + mStateCrossR;
-        mStateCrossR = mB1Cross * inR + mA1 * crossR;
+        const float crossR = mCurB0Cross * inR + mStateCrossR;
+        mStateCrossR = mCurB1Cross * inR + mCurA1 * crossR;
 
         // Binaural synthesis: direct ear signal + acoustic shadow of opposite channel
         const float outL = dirL + crossR;
         const float outR = dirR + crossL;
 
         // Wet/Dry mix
-        left = (1.0f - mStrength) * inL + mStrength * outL;
-        right = (1.0f - mStrength) * inR + mStrength * outR;
+        left = (1.0f - mCurStrength) * inL + mCurStrength * outL;
+        right = (1.0f - mCurStrength) * inR + mCurStrength * outR;
     }
 
 private:
+    void snapCoefficients() {
+        mCurA1 = mTargetA1;
+        mCurB0Dir = mTargetB0Dir;
+        mCurB1Dir = mTargetB1Dir;
+        mCurB0Cross = mTargetB0Cross;
+        mCurB1Cross = mTargetB1Cross;
+    }
+
     void computeCoefficients() {
         float fc = 700.0f;
         float gainDb = -6.0f;
@@ -127,27 +160,44 @@ private:
         const float K = std::tan(pi * fc / static_cast<float>(mSampleRate));
 
         // Shared denominator pole
-        mA1 = (1.0f - K) / (1.0f + K);
+        mTargetA1 = (1.0f - K) / (1.0f + K);
 
         // Direct path filter coefficients (high-boost compensation)
-        mB0Dir = (1.0f + g * K) / (1.0f + K);
-        mB1Dir = -(1.0f - g * K) / (1.0f + K);
+        mTargetB0Dir = (1.0f + g * K) / (1.0f + K);
+        mTargetB1Dir = -(1.0f - g * K) / (1.0f + K);
 
         // Crossfeed path filter coefficients (low-pass acoustic head shadow)
-        mB0Cross = (g * K) / (1.0f + K);
-        mB1Cross = mB0Cross;
+        mTargetB0Cross = (g * K) / (1.0f + K);
+        mTargetB1Cross = mTargetB0Cross;
+
+        // Mono DC gain is 2g (direct DC g + cross DC g). Normalize so bass level
+        // is the same for every preset (Meier, Bauer, Chu Moy).
+        const float norm = 1.0f / (2.0f * g);
+        mTargetB0Dir *= norm;
+        mTargetB1Dir *= norm;
+        mTargetB0Cross *= norm;
+        mTargetB1Cross *= norm;
     }
 
     int mSampleRate = 48000;
-    float mStrength = 0.0f;
+    float mTargetStrength = 0.0f;
+    float mCurStrength = 0.0f;
     CrossfeedPreset mPreset = CrossfeedPreset::STANDARD_BAUER;
+    float mSmoothCoeff = 0.001f;
 
-    // Filter coefficients
-    float mA1 = 0.0f;
-    float mB0Dir = 1.0f;
-    float mB1Dir = 0.0f;
-    float mB0Cross = 0.0f;
-    float mB1Cross = 0.0f;
+    // Target filter coefficients
+    float mTargetA1 = 0.0f;
+    float mTargetB0Dir = 1.0f;
+    float mTargetB1Dir = 0.0f;
+    float mTargetB0Cross = 0.0f;
+    float mTargetB1Cross = 0.0f;
+
+    // Active (slewed) filter coefficients
+    float mCurA1 = 0.0f;
+    float mCurB0Dir = 1.0f;
+    float mCurB1Dir = 0.0f;
+    float mCurB0Cross = 0.0f;
+    float mCurB1Cross = 0.0f;
 
     // Filter history states (Transposed Direct Form II)
     float mStateDirL = 0.0f;

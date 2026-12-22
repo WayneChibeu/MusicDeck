@@ -20,6 +20,7 @@ import coil.request.SuccessResult
 import coil.transform.RoundedCornersTransformation
 import com.wayne.musicdeck.R
 import com.wayne.musicdeck.Song
+import com.wayne.musicdeck.albumArtUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -134,10 +135,7 @@ object LyricCardGenerator {
                 ivCardCover.setImageDrawable(result.drawable)
                 loadedBitmap = (result.drawable as? BitmapDrawable)?.bitmap
             } else if (song.albumId > 0) {
-                val albumArtUri = android.content.ContentUris.withAppendedId(
-                    android.net.Uri.parse("content://media/external/audio/albumart"),
-                    song.albumId
-                )
+                val albumArtUri = song.albumArtUri()
                 val uriRequest = ImageRequest.Builder(activity)
                     .data(albumArtUri)
                     .transformations(RoundedCornersTransformation(20f))

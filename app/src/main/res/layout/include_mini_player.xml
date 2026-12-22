@@ -97,7 +97,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:text="HR"
-                    android:textSize="8sp"
+                    android:textSize="11sp"
                     android:textStyle="bold"
                     android:textColor="@color/colorAmber"
                     android:background="@drawable/bg_pill_glassmorphic"
@@ -109,8 +109,8 @@
 
         <ImageButton
             android:id="@+id/btnMiniPlayPause"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="8dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Play or Pause"
@@ -122,8 +122,8 @@
 
         <ImageButton
             android:id="@+id/btnMiniNext"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Next"
             android:src="@drawable/ic_widget_next"

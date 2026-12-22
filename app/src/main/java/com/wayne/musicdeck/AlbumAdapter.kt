@@ -1,7 +1,5 @@
 package com.wayne.musicdeck
 
-import android.content.ContentUris
-import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,8 +8,6 @@ import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
-import coil.transform.RoundedCornersTransformation
 
 class AlbumAdapter(
     private val onAlbumClick: (Album) -> Unit
@@ -38,32 +34,7 @@ class AlbumAdapter(
             tvArtist.text = album.artist
             tvCount.text = "${album.songCount} songs"
 
-            // If it's "Unknown Album", the generic ID might point to a folder's first song art.
-            // We'll rely on common MediaStore ID for now, but ensure Coil treats it individually.
-            val albumArtUri = if (album.name == "Unknown Album") {
-                // For unknown album, we could potentially try to load from a specific song in that group
-                // But simplified for now: stick to MediaStore then fallback to embedded in future revisions if needed.
-                ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/album_art"),
-                    album.id
-                )
-            } else {
-                ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/album_art"),
-                    album.id
-                )
-            }
-
-            ivArt.load(albumArtUri) {
-                crossfade(true)
-                placeholder(R.drawable.default_album_art)
-                error(R.drawable.default_album_art)
-                // Use a different cache key if it's the unknown album group to avoid sharing art
-                if (album.name == "Unknown Album") {
-                    memoryCacheKey("unknown_album_${album.id}")
-                }
-                transformations(RoundedCornersTransformation(8f))
-            }
+            ivArt.loadAlbumArt(buildAlbumArtUri(album.volumeName, album.id))
 
             itemView.setOnClickListener { onAlbumClick(album) }
         }
@@ -71,7 +42,7 @@ class AlbumAdapter(
 
     class AlbumDiffCallback : DiffUtil.ItemCallback<Album>() {
         override fun areItemsTheSame(oldItem: Album, newItem: Album): Boolean =
-            oldItem.id == newItem.id
+            oldItem.id == newItem.id && oldItem.volumeName == newItem.volumeName
 
         override fun areContentsTheSame(oldItem: Album, newItem: Album): Boolean =
             oldItem == newItem

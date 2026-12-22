@@ -21,6 +21,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.wayne.musicdeck.data.EQPreset
 import com.wayne.musicdeck.utils.EQPresetManager
+import com.wayne.musicdeck.utils.SettingsManager
 import com.wayne.musicdeck.views.EqualizerGraphView
 
 class EqualizerBottomSheet : BottomSheetDialogFragment() {
@@ -30,6 +31,9 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
     private val freqLabels = mutableListOf<TextView>()
     private val gainLabels = mutableListOf<TextView>()
     private val presetPillViews = mutableMapOf<String, TextView>()
+    private var volumeBoostSeek: SeekBar? = null
+    private var volumeBoostLevel: TextView? = null
+    private var volumeBoostSubtitle: TextView? = null
     
     private val importPresetLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
@@ -313,17 +317,37 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
         })
     }
 
+    // While Sound Check is on, the boost is held at 0 but its saved value is kept.
+    // Dim and lock the slider and show that Volume Boost is paused.
+    private fun refreshVolumeBoostUi() {
+        val seek = volumeBoostSeek ?: return
+        val tv = volumeBoostLevel ?: return
+        val subtitle = volumeBoostSubtitle
+        val ctx = context ?: return
+        val paused = SettingsManager(ctx).isSoundCheckEnabled
+        seek.isEnabled = !paused
+        seek.alpha = if (paused) 0.4f else 1.0f
+        subtitle?.text = if (paused) "Paused while Sound Check is on" else "Amplifies quiet audio without clipping"
+        if (paused) {
+            tv.text = "Paused"
+        } else {
+            val p = seek.progress
+            tv.text = "+${p / 100}.${(p % 100) / 10} dB"
+        }
+    }
+
     private fun setupVolumeBoost(view: View) {
         val seekVolume = view.findViewById<SeekBar>(R.id.seekVolumeBoost) ?: return
         val tvVolumeLevel = view.findViewById<TextView>(R.id.tvVolumeBoostLevel) ?: return
+        volumeBoostSeek = seekVolume
+        volumeBoostLevel = tvVolumeLevel
+        volumeBoostSubtitle = view.findViewById(R.id.tvVolumeBoostSubtitle)
         
         attachTouchDisallow(seekVolume)
         
         val currentGain = AudioEffectManager.getSavedVolumeBoostGain(requireContext())
         seekVolume.progress = currentGain
-        val db = currentGain / 100
-        val dbDec = (currentGain % 100) / 10
-        tvVolumeLevel.text = "+$db.$dbDec dB"
+        refreshVolumeBoostUi()
 
         var lastAppliedGain = currentGain
         val throttleHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -911,6 +935,7 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
             seekVolumeBoost?.progress = 0
             tvVolumeBoostLevel?.text = "+0.0 dB"
             AudioEffectManager.setVolumeBoostGain(0, requireContext())
+            refreshVolumeBoostUi()
 
             // Reset virtualizer
             val seekVirtualizer = view.findViewById<SeekBar>(R.id.seekVirtualizer)
@@ -959,6 +984,7 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
     override fun onResume() {
         super.onResume()
         eqGraphView?.setRtaActive(true)
+        refreshVolumeBoostUi()
     }
 
     override fun onPause() {
