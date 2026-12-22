@@ -1,9 +1,9 @@
 {
-  "versionName": "3.2.6",
-  "versionCode": 93,
-  "releaseTitle": "MusicDeck v3.2.6",
-  "releaseNotes": "Updates v3.2.6: Portable .deckbackup v2, Embedded Lyrics Reader (ID3v2 USLT/SYLT, Vorbis LYRICS, M4A/MP4 tags), Rule-Based Smart Playlists, Last.fm scrobbler broadcast, Track Cue Markers, and per-song lyric sync offset.",
-  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.2.6/MusicDeck-v3.2.6.apk",
-  "apkSize": 7301696,
-  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.2.6"
+  "versionName": "3.2.7",
+  "versionCode": 94,
+  "releaseTitle": "MusicDeck v3.2.7",
+  "releaseNotes": "Updates v3.2.7: Multi-volume MediaStore fixes, safe v9 to v10 Room migration, Sound Check peak safety in EQ-bypassed paths with post-EQ/reverb measurement and quieter ~8s track-to-track gain changes, smoother crossfeed presets/sliders with normalized mono bass, and a shared cross-ear gain budget between Headphone Crossfeed and 3D Spatial Audio.",
+  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.2.7/MusicDeck-v3.2.7.apk",
+  "apkSize": 15700855,
+  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.2.7"
 }

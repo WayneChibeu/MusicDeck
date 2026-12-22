@@ -19,8 +19,8 @@ android {
         applicationId "com.wayne.musicdeck"
         minSdk 24
         targetSdk 34
-        versionCode 93
-        versionName "3.2.6"
+        versionCode 94
+        versionName "3.2.7"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
