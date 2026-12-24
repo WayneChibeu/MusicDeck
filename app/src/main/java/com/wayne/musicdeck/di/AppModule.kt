@@ -25,5 +25,5 @@ val appModule = module {
     single { com.wayne.musicdeck.update.UpdateManager(androidApplication(), get()) }
 
     // ViewModel
-    viewModel { MainViewModel(androidApplication(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { MainViewModel(androidApplication(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 }

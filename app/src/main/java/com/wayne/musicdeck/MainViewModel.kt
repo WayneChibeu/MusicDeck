@@ -30,7 +30,9 @@ class MainViewModel(
     private val customMetadataDao: CustomMetadataDao,
     private val hiddenSongDao: HiddenSongDao,
     private val customCoverRepository: CustomCoverRepository,
-    private val lyricsRepository: LyricsRepository
+    private val lyricsRepository: LyricsRepository,
+    private val cueMarkerDao: com.wayne.musicdeck.data.CueMarkerDao,
+    private val playHistoryDao: com.wayne.musicdeck.data.PlayHistoryDao
 ) : androidx.lifecycle.ViewModel() {
 
     private val _songs = MutableLiveData<List<Song>>()
@@ -207,12 +209,24 @@ class MainViewModel(
                 filteredPlaylists.add(2, com.wayne.musicdeck.data.Playlist(com.wayne.musicdeck.data.SmartPlaylistManager.ID_FORGOTTEN_GEMS, com.wayne.musicdeck.data.SmartPlaylistManager.getSmartPlaylistName(com.wayne.musicdeck.data.SmartPlaylistManager.ID_FORGOTTEN_GEMS), null, System.currentTimeMillis()))
             }
 
+            // User-created rule-based smart playlists
+            if (settingsManager.isSmartPlaylistsEnabled) {
+                com.wayne.musicdeck.data.SmartPlaylistStore.getAll(application).forEach { custom ->
+                    filteredPlaylists.add(com.wayne.musicdeck.data.Playlist(custom.id, custom.name, null, System.currentTimeMillis()))
+                }
+            }
+
             playlists.postValue(filteredPlaylists)
         }
     }
     
     fun updatePlaylist(playlist: com.wayne.musicdeck.data.Playlist) {
         viewModelScope.launch {
+            if (com.wayne.musicdeck.data.SmartPlaylistStore.isCustomSmartPlaylist(playlist.id)) {
+                com.wayne.musicdeck.data.SmartPlaylistStore.rename(application, playlist.id, playlist.name)
+                loadPlaylists()
+                return@launch
+            }
             playlistRepository.updatePlaylist(playlist)
             loadPlaylists()
         }
@@ -240,7 +254,14 @@ class MainViewModel(
                 val allPlayCounts = playCountDao.getAllPlayCounts()
                 val allSongs = originalSongs.ifEmpty { loadSongsInternal() }
                 val manager = com.wayne.musicdeck.data.SmartPlaylistManager(allSongs, allPlayCounts)
-                val songs = when (playlistId) {
+                val songs = if (com.wayne.musicdeck.data.SmartPlaylistStore.isCustomSmartPlaylist(playlistId)) {
+                    val custom = com.wayne.musicdeck.data.SmartPlaylistStore.getAll(application)
+                        .find { it.id == playlistId }
+                    if (custom == null) emptyList()
+                    else manager.getCustomSmartPlaylist(custom.rules) { path ->
+                        com.wayne.musicdeck.audio.BpmKeyReader.readBpm(path)
+                    }
+                } else when (playlistId) {
                     com.wayne.musicdeck.data.SmartPlaylistManager.ID_RECENTLY_ADDED -> manager.getRecentlyAdded()
                     com.wayne.musicdeck.data.SmartPlaylistManager.ID_HEAVY_ROTATION -> manager.getHeavyRotation()
                     com.wayne.musicdeck.data.SmartPlaylistManager.ID_FORGOTTEN_GEMS -> manager.getForgottenGems()
@@ -374,8 +395,27 @@ class MainViewModel(
     
     fun deletePlaylist(playlist: com.wayne.musicdeck.data.Playlist) {
         viewModelScope.launch {
+            if (com.wayne.musicdeck.data.SmartPlaylistStore.isCustomSmartPlaylist(playlist.id)) {
+                com.wayne.musicdeck.data.SmartPlaylistStore.delete(application, playlist.id)
+                loadPlaylists()
+                return@launch
+            }
             playlistRepository.deletePlaylist(playlist)
             loadPlaylists()
+        }
+    }
+
+    fun saveCustomSmartPlaylist(name: String, rules: com.wayne.musicdeck.data.SmartPlaylistRules) {
+        viewModelScope.launch(Dispatchers.IO) {
+            com.wayne.musicdeck.data.SmartPlaylistStore.add(application, name, rules)
+            withContext(Dispatchers.Main) { loadPlaylists() }
+        }
+    }
+
+    fun deleteCustomSmartPlaylist(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            com.wayne.musicdeck.data.SmartPlaylistStore.delete(application, id)
+            withContext(Dispatchers.Main) { loadPlaylists() }
         }
     }
 
@@ -1128,11 +1168,25 @@ class MainViewModel(
                 val songLookup = (_songs.value ?: emptyList()).associateBy { it.data }
                 val playCounts = playCountDao.getAllPlayCounts()
                 val eqPresets = com.wayne.musicdeck.utils.EQPresetManager.getSavedCustomPresets(application)
+                val hiddenSongs = hiddenSongDao.getHiddenSongPaths()
+                val customMetadata = customMetadataDao.getAllCustomMetadata().map { m ->
+                    BackupHelper.CustomMetadataBackup(m.filePath, m.songId, m.customTitle, m.customArtist, m.customAlbum, m.notes, m.updatedAt)
+                }
+                val cueMarkers = cueMarkerDao.getAllMarkers().map { m ->
+                    BackupHelper.CueMarkerBackup(m.songPath, m.label, m.positionMs, m.createdAt)
+                }
+                val playHistory = playHistoryDao.getAllPlays().map { h ->
+                    BackupHelper.PlayHistoryBackup(h.songId, h.songPath, h.timestamp)
+                }
                 val json = BackupHelper.exportToJson(
                     playlists = playlistsWithSongs,
                     songLookupByPath = songLookup,
                     playCounts = playCounts,
-                    eqPresets = eqPresets
+                    eqPresets = eqPresets,
+                    hiddenSongs = hiddenSongs,
+                    customMetadata = customMetadata,
+                    cueMarkers = cueMarkers,
+                    playHistory = playHistory
                 )
                 val success = if (targetUri != null) {
                     application.contentResolver.openOutputStream(targetUri)?.use { stream ->
@@ -1144,7 +1198,7 @@ class MainViewModel(
                 }
                 withContext(Dispatchers.Main) {
                     _backupResult.value = if (success) {
-                        "Backed up ${allPlaylists.size} playlists, ${playCounts.size} stats, ${eqPresets.size} EQ presets"
+                        "Backed up ${allPlaylists.size} playlists, ${playCounts.size} stats, ${eqPresets.size} EQ presets, ${hiddenSongs.size} hidden, ${customMetadata.size} tag edits, ${cueMarkers.size} markers, ${playHistory.size} plays"
                     } else "Export failed"
                 }
             } catch (e: Exception) {
@@ -1227,10 +1281,72 @@ class MainViewModel(
                     com.wayne.musicdeck.utils.EQPresetManager.saveCustomPreset(application, preset)
                     restoredPresets++
                 }
-                
+
+                val songIdByPath = allSongs.associate { it.data to it.id }
+
+                var restoredHidden = 0
+                for (path in data.hiddenSongs) {
+                    try {
+                        hiddenSongDao.hide(com.wayne.musicdeck.data.HiddenSong(songPath = path))
+                        restoredHidden++
+                    } catch (_: Exception) {}
+                }
+
+                var restoredMetadata = 0
+                for (m in data.customMetadata) {
+                    try {
+                        customMetadataDao.insertOrUpdate(com.wayne.musicdeck.data.CustomMetadata(
+                            filePath = m.filePath,
+                            songId = songIdByPath[m.filePath] ?: m.songId,
+                            customTitle = m.customTitle,
+                            customArtist = m.customArtist,
+                            customAlbum = m.customAlbum,
+                            notes = m.notes,
+                            updatedAt = m.updatedAt
+                        ))
+                        restoredMetadata++
+                    } catch (_: Exception) {}
+                }
+
+                // Skip markers and plays that are already in the database so a repeated import adds no duplicates.
+                val existingMarkers = cueMarkerDao.getAllMarkers()
+                    .map { Triple(it.songPath, it.label, it.positionMs) }
+                    .toHashSet()
+                var restoredMarkers = 0
+                for (marker in data.cueMarkers) {
+                    if (!existingMarkers.add(Triple(marker.songPath, marker.label, marker.positionMs))) continue
+                    try {
+                        cueMarkerDao.insertMarker(com.wayne.musicdeck.data.TrackCueMarker(
+                            songPath = marker.songPath,
+                            label = marker.label,
+                            positionMs = marker.positionMs,
+                            createdAt = marker.createdAt
+                        ))
+                        restoredMarkers++
+                    } catch (_: Exception) {}
+                }
+
+                val existingHistory = playHistoryDao.getAllPlays()
+                    .map { it.songPath to it.timestamp }
+                    .toHashSet()
+                var restoredHistory = 0
+                for (h in data.playHistory) {
+                    if (h.songPath.isBlank()) continue
+                    if (!existingHistory.add(h.songPath to h.timestamp)) continue
+                    try {
+                        playHistoryDao.insertPlay(com.wayne.musicdeck.data.PlayHistoryEntry(
+                            songId = songIdByPath[h.songPath] ?: h.songId,
+                            songPath = h.songPath,
+                            timestamp = h.timestamp
+                        ))
+                        restoredHistory++
+                    } catch (_: Exception) {}
+                }
+
+                if (restoredMetadata > 0 || restoredHidden > 0) loadSongs()
                 loadPlaylists()
                 withContext(Dispatchers.Main) {
-                    _backupResult.value = "Restored $importedPlaylists playlists ($matchedSongs tracks), $restoredStats stats, $restoredPresets EQ presets"
+                    _backupResult.value = "Restored $importedPlaylists playlists ($matchedSongs tracks), $restoredStats stats, $restoredPresets EQ presets, $restoredHidden hidden, $restoredMetadata tag edits, $restoredMarkers markers, $restoredHistory plays"
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

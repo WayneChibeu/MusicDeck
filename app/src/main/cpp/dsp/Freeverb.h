@@ -122,16 +122,16 @@ public:
             mAllpassesR[i].setBufferSize(sizeR);
         }
         updateLowCut();
+        mWetSmoothCoeff = 1.0f - std::exp(-1.0f / (0.015f * static_cast<float>(sampleRate)));
         reset();
     }
 
     void setEnabled(bool enabled) {
         mEnabled = enabled;
-        if (!enabled) reset();
     }
 
     bool isEnabled() const {
-        return mEnabled && (mWetLevel > 0.001f);
+        return (mEnabled && mWetLevel > 0.001f) || mCurWetLevel > 0.0005f;
     }
 
     /**
@@ -150,6 +150,8 @@ public:
     void reset() {
         mHpPrevX = 0.0f;
         mHpPrevY = 0.0f;
+        mCurWetLevel = mEnabled ? mWetLevel : 0.0f;
+        mDirty = false;
         for (int i = 0; i < NUM_COMBS; ++i) {
             mCombsL[i].reset();
             mCombsR[i].reset();
@@ -164,7 +166,16 @@ public:
      * Processes a single stereo frame in place.
      */
     inline void processSample(float& left, float& right) {
-        if (!isEnabled()) return;
+        // Smooth wet mix over 15 ms so enabling, disabling and wet changes never click.
+        const float targetWet = mEnabled ? mWetLevel : 0.0f;
+        mCurWetLevel += mWetSmoothCoeff * (targetWet - mCurWetLevel);
+        if (mCurWetLevel < 0.0005f && !mEnabled) {
+            // Reverb is fully faded out and off: clear the tank once so a later
+            // enable never replays an old tail.
+            if (mDirty) reset();
+            return;
+        }
+        mDirty = true;
 
         // Input attenuation and 160 Hz Low-Cut (High-Pass) filter to strip sub-bass 808
         // frequencies from the reverb tank, completely eliminating low-end gurgling/beating.
@@ -188,10 +199,15 @@ public:
             outR = mAllpassesR[a].process(outR);
         }
 
+        const float curWet = mCurWetLevel;
+        const float dry = 1.0f - (curWet * 0.25f);
+        const float wet = curWet * 0.45f; // Scale to maintain headroom
+        const float wet1 = wet;
+        const float wet2 = 0.0f;
         float inL = left;
         float inR = right;
-        left = (inL * mDry) + (outL * mWet1) + (outR * mWet2);
-        right = (inR * mDry) + (outR * mWet1) + (outL * mWet2);
+        left = (inL * dry) + (outL * wet1) + (outR * wet2);
+        right = (inR * dry) + (outR * wet1) + (outL * wet2);
     }
 
     /**
@@ -210,11 +226,6 @@ private:
     void updateParameters() {
         mFeedbackVal = 0.70f + (mRoomSize * 0.28f); // 0.70 to 0.98 feedback
         mDampVal = mDamping * 0.45f;
-        float wet = mWetLevel * 0.45f; // Scale to maintain headroom
-        mDry = 1.0f - (mWetLevel * 0.25f);
-        float width = 1.0f; // Full stereo width
-        mWet1 = wet * (width / 2.0f + 0.5f);
-        mWet2 = wet * ((1.0f - width) / 2.0f);
     }
 
     void updateLowCut() {
@@ -234,9 +245,9 @@ private:
 
     float mFeedbackVal = 0.85f;
     float mDampVal = 0.20f;
-    float mDry = 1.0f;
-    float mWet1 = 0.0f;
-    float mWet2 = 0.0f;
+    float mCurWetLevel = 0.0f;
+    float mWetSmoothCoeff = 0.0015f;
+    bool mDirty = false;
 
     float mHpAlpha = 0.97f;
     float mHpPrevX = 0.0f;

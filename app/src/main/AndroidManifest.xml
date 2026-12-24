@@ -56,6 +56,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Last.fm browser authorization callback: musicdeck://lastfm?token=... -->
+        <activity
+            android:name=".LastFmAuthActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Musicdeck.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="musicdeck" android:host="lastfm" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".InsightsActivity"
             android:exported="false"

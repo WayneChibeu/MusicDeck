@@ -15,7 +15,34 @@ object BackupHelper {
         val version: Int,
         val playlists: List<PlaylistBackup>,
         val playCounts: List<PlayCountBackup> = emptyList(),
-        val eqPresets: List<EQPreset> = emptyList()
+        val eqPresets: List<EQPreset> = emptyList(),
+        val hiddenSongs: List<String> = emptyList(),
+        val customMetadata: List<CustomMetadataBackup> = emptyList(),
+        val cueMarkers: List<CueMarkerBackup> = emptyList(),
+        val playHistory: List<PlayHistoryBackup> = emptyList()
+    )
+
+    data class CustomMetadataBackup(
+        val filePath: String,
+        val songId: Long,
+        val customTitle: String? = null,
+        val customArtist: String? = null,
+        val customAlbum: String? = null,
+        val notes: String? = null,
+        val updatedAt: Long = System.currentTimeMillis()
+    )
+
+    data class CueMarkerBackup(
+        val songPath: String,
+        val label: String,
+        val positionMs: Long,
+        val createdAt: Long = System.currentTimeMillis()
+    )
+
+    data class PlayHistoryBackup(
+        val songId: Long,
+        val songPath: String,
+        val timestamp: Long
     )
 
     data class SongRef(
@@ -43,7 +70,11 @@ object BackupHelper {
         playlists: List<Pair<Playlist, List<PlaylistSong>>>,
         songLookupByPath: Map<String, Song> = emptyMap(),
         playCounts: List<SongPlayCount> = emptyList(),
-        eqPresets: List<EQPreset> = emptyList()
+        eqPresets: List<EQPreset> = emptyList(),
+        hiddenSongs: List<String> = emptyList(),
+        customMetadata: List<CustomMetadataBackup> = emptyList(),
+        cueMarkers: List<CueMarkerBackup> = emptyList(),
+        playHistory: List<PlayHistoryBackup> = emptyList()
     ): String {
         val playlistsArray = JSONArray()
         for ((playlist, songs) in playlists) {
@@ -85,14 +116,53 @@ object BackupHelper {
             eqArray.put(JSONObject(preset.toJson()))
         }
 
+        val hiddenArray = JSONArray()
+        hiddenSongs.forEach { hiddenArray.put(it) }
+
+        val metadataArray = JSONArray()
+        customMetadata.forEach { m ->
+            metadataArray.put(JSONObject().apply {
+                put("filePath", m.filePath)
+                put("songId", m.songId)
+                m.customTitle?.let { put("customTitle", it) }
+                m.customArtist?.let { put("customArtist", it) }
+                m.customAlbum?.let { put("customAlbum", it) }
+                m.notes?.let { put("notes", it) }
+                put("updatedAt", m.updatedAt)
+            })
+        }
+
+        val markersArray = JSONArray()
+        cueMarkers.forEach { marker ->
+            markersArray.put(JSONObject().apply {
+                put("songPath", marker.songPath)
+                put("label", marker.label)
+                put("positionMs", marker.positionMs)
+                put("createdAt", marker.createdAt)
+            })
+        }
+
+        val historyArray = JSONArray()
+        playHistory.forEach { h ->
+            historyArray.put(JSONObject().apply {
+                put("songId", h.songId)
+                put("songPath", h.songPath)
+                put("timestamp", h.timestamp)
+            })
+        }
+
         val root = JSONObject().apply {
             put("format", "MusicDeck.Backup")
-            put("version", 2)
+            put("version", 3)
             put("app", "MusicDeck")
             put("exportDate", System.currentTimeMillis())
             put("playlists", playlistsArray)
             put("playCounts", playCountsArray)
             put("eqPresets", eqArray)
+            put("hiddenSongs", hiddenArray)
+            put("customMetadata", metadataArray)
+            put("cueMarkers", markersArray)
+            put("playHistory", historyArray)
         }
 
         return root.toString(2)
@@ -159,7 +229,61 @@ object BackupHelper {
                 }
             }
 
-            BackupData(version, playlists, playCounts, eqPresets)
+            val hiddenSongs = mutableListOf<String>()
+            root.optJSONArray("hiddenSongs")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val p = arr.optString(i)
+                    if (p.isNotBlank()) hiddenSongs.add(p)
+                }
+            }
+
+            val customMetadata = mutableListOf<CustomMetadataBackup>()
+            root.optJSONArray("customMetadata")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val path = o.optString("filePath")
+                    if (path.isBlank()) continue
+                    customMetadata.add(CustomMetadataBackup(
+                        filePath = path,
+                        songId = o.optLong("songId", -1L),
+                        customTitle = o.optString("customTitle").takeIf { it.isNotBlank() && o.has("customTitle") },
+                        customArtist = o.optString("customArtist").takeIf { it.isNotBlank() && o.has("customArtist") },
+                        customAlbum = o.optString("customAlbum").takeIf { it.isNotBlank() && o.has("customAlbum") },
+                        notes = o.optString("notes").takeIf { it.isNotBlank() && o.has("notes") },
+                        updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                    ))
+                }
+            }
+
+            val cueMarkers = mutableListOf<CueMarkerBackup>()
+            root.optJSONArray("cueMarkers")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val path = o.optString("songPath")
+                    if (path.isBlank()) continue
+                    cueMarkers.add(CueMarkerBackup(
+                        songPath = path,
+                        label = o.optString("label", "Marker"),
+                        positionMs = o.optLong("positionMs", 0L),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                    ))
+                }
+            }
+
+            val playHistory = mutableListOf<PlayHistoryBackup>()
+            root.optJSONArray("playHistory")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val path = o.optString("songPath")
+                    playHistory.add(PlayHistoryBackup(
+                        songId = o.optLong("songId", -1L),
+                        songPath = path,
+                        timestamp = o.optLong("timestamp", 0L)
+                    ))
+                }
+            }
+
+            BackupData(version, playlists, playCounts, eqPresets, hiddenSongs, customMetadata, cueMarkers, playHistory)
         } catch (e: Exception) {
             e.printStackTrace()
             null

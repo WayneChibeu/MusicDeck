@@ -63,6 +63,65 @@ Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetVirtualizer(JNIEnv* en
 }
 
 JNIEXPORT void JNICALL
+Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetSpatialPreset(JNIEnv* env, jobject thiz, jint preset) {
+    for (int i = 0; i < MAX_ENGINES; ++i) {
+        if (sEngines[i]) sEngines[i]->setSpatialPreset(preset);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetAutoEq(
+        JNIEnv* env,
+        jobject thiz,
+        jintArray types,
+        jfloatArray freqs,
+        jfloatArray gains,
+        jfloatArray qs,
+        jfloat preampDb,
+        jboolean enabled) {
+    int count = 0;
+    if (types == nullptr || freqs == nullptr || gains == nullptr || qs == nullptr) {
+        for (int i = 0; i < MAX_ENGINES; ++i) {
+            if (sEngines[i]) sEngines[i]->setAutoEq(nullptr, nullptr, nullptr, nullptr, 0, 0.0f, false);
+        }
+        return;
+    }
+    count = env->GetArrayLength(types);
+    count = std::min(count, env->GetArrayLength(freqs));
+    count = std::min(count, env->GetArrayLength(gains));
+    count = std::min(count, env->GetArrayLength(qs));
+    count = std::min(count, static_cast<jint>(musicdeck::NUM_AUTOEQ_BANDS));
+    if (count <= 0) {
+        for (int i = 0; i < MAX_ENGINES; ++i) {
+            if (sEngines[i]) sEngines[i]->setAutoEq(nullptr, nullptr, nullptr, nullptr, 0, 0.0f, false);
+        }
+        return;
+    }
+    jint typeBuf[musicdeck::NUM_AUTOEQ_BANDS] = { 0 };
+    jfloat freqBuf[musicdeck::NUM_AUTOEQ_BANDS] = { 0.0f };
+    jfloat gainBuf[musicdeck::NUM_AUTOEQ_BANDS] = { 0.0f };
+    jfloat qBuf[musicdeck::NUM_AUTOEQ_BANDS] = { 1.0f };
+    env->GetIntArrayRegion(types, 0, count, typeBuf);
+    env->GetFloatArrayRegion(freqs, 0, count, freqBuf);
+    env->GetFloatArrayRegion(gains, 0, count, gainBuf);
+    env->GetFloatArrayRegion(qs, 0, count, qBuf);
+    int intTypes[musicdeck::NUM_AUTOEQ_BANDS];
+    for (int i = 0; i < count; ++i) intTypes[i] = static_cast<int>(typeBuf[i]);
+    for (int i = 0; i < MAX_ENGINES; ++i) {
+        if (sEngines[i]) {
+            sEngines[i]->setAutoEq(intTypes, freqBuf, gainBuf, qBuf, count, preampDb, enabled != 0);
+        }
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetReplayGain(JNIEnv* env, jobject thiz, jfloat linearGain, jboolean hasGain) {
+    for (int i = 0; i < MAX_ENGINES; ++i) {
+        if (sEngines[i]) sEngines[i]->setReplayGain(linearGain, hasGain != 0);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetSoundCheckEnabled(JNIEnv* env, jobject thiz, jboolean enabled) {
     for (int i = 0; i < MAX_ENGINES; ++i) {
         if (sEngines[i]) sEngines[i]->setSoundCheckEnabled(enabled != 0);
@@ -101,6 +160,13 @@ JNIEXPORT void JNICALL
 Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetKaraokeEnabled(JNIEnv* env, jobject thiz, jboolean enabled) {
     for (int i = 0; i < MAX_ENGINES; ++i) {
         if (sEngines[i]) sEngines[i]->setKaraokeEnabled(enabled);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetKaraokeDepth(JNIEnv* env, jobject thiz, jfloat depth) {
+    for (int i = 0; i < MAX_ENGINES; ++i) {
+        if (sEngines[i]) sEngines[i]->setKaraokeDepth(depth);
     }
 }
 

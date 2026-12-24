@@ -157,9 +157,18 @@ object AudioEffectManager {
         NativeAudioEngine.setCrossfeedMode(crossMode)
         NativeAudioEngine.setCrossfeedStrength(crossStrength / 1000f)
 
-        // Restore Karaoke Mode into Native C++ DSP Engine
+        // Restore Karaoke Mode and cut depth into Native C++ DSP Engine
         val isKaraoke = prefs.getBoolean("karaoke_enabled", false)
         NativeAudioEngine.setKaraokeEnabled(isKaraoke)
+        NativeAudioEngine.setKaraokeDepth(prefs.getInt("karaoke_depth", 80) / 100f)
+
+        // Restore 3D Spatial head preset
+        NativeAudioEngine.setSpatialPreset(prefs.getInt("spatial_preset", 0))
+
+        // Restore any imported AutoEQ profile
+        try {
+            com.wayne.musicdeck.utils.AutoEqManager.applySaved(context)
+        } catch (_: Exception) {}
 
         // Restore Atmospheric Reverb (Freeverb) into Native C++ DSP Engine
         val isReverb = prefs.getBoolean("reverb_enabled", false)
@@ -413,5 +422,37 @@ object AudioEffectManager {
     fun isKaraokeEnabled(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean("karaoke_enabled", false)
+    }
+
+    fun setKaraokeDepth(progress: Int, context: Context, saveToPrefs: Boolean = true) {
+        val clamped = progress.coerceIn(0, 100)
+        NativeAudioEngine.setKaraokeDepth(clamped / 100f)
+        if (saveToPrefs) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt("karaoke_depth", clamped)
+                .apply()
+        }
+    }
+
+    fun getSavedKaraokeDepth(context: Context): Int {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt("karaoke_depth", 80)
+    }
+
+    fun setSpatialPreset(preset: Int, context: Context, saveToPrefs: Boolean = true) {
+        val clamped = preset.coerceIn(0, 3)
+        NativeAudioEngine.setSpatialPreset(clamped)
+        if (saveToPrefs) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt("spatial_preset", clamped)
+                .apply()
+        }
+    }
+
+    fun getSavedSpatialPreset(context: Context): Int {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt("spatial_preset", 0)
     }
 }

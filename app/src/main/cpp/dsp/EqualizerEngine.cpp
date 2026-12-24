@@ -72,6 +72,11 @@ void EqualizerEngine::setKaraokeEnabled(bool enabled) {
     mKaraokeEnabled = enabled;
 }
 
+void EqualizerEngine::setKaraokeDepth(float depth) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mKaraokeDepthTarget = std::max(0.0f, std::min(1.0f, depth));
+}
+
 void EqualizerEngine::setSoundCheckEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(mMutex);
     mSoundCheckEnabled = enabled;
@@ -91,6 +96,53 @@ void EqualizerEngine::setVirtualizerStrength(float strength) {
     std::lock_guard<std::mutex> lock(mMutex);
     mVirtualizerTarget = std::max(0.0f, std::min(1.0f, strength));
     updateEffectMix_locked();
+}
+
+void EqualizerEngine::setSpatialPreset(int preset) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mSpatializer.setPreset(preset);
+}
+
+void EqualizerEngine::setAutoEq(const int* types, const float* freqs, const float* gains,
+                                const float* qs, int count, float preampDb, bool enabled) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mAutoEqEnabled = enabled;
+    mAutoEqCount = std::max(0, std::min(NUM_AUTOEQ_BANDS, count));
+    for (int i = 0; i < mAutoEqCount; ++i) {
+        mAutoEqTypes[i] = types[i];
+        mAutoEqFreqs[i] = freqs[i];
+        mAutoEqGains[i] = gains[i];
+        mAutoEqQs[i] = qs[i];
+    }
+    mAutoEqPreamp = std::pow(10.0f, std::max(-30.0f, std::min(12.0f, preampDb)) / 20.0f);
+    const float sr = static_cast<float>(mSampleRate);
+    for (int i = 0; i < NUM_AUTOEQ_BANDS; ++i) {
+        if (i < mAutoEqCount) {
+            FilterType type = FilterType::PeakingEQ;
+            switch (mAutoEqTypes[i]) {
+                case 1: type = FilterType::LowShelf; break;
+                case 2: type = FilterType::HighShelf; break;
+                case 3: type = FilterType::LowPass; break;
+                case 4: type = FilterType::HighPass; break;
+                default: type = FilterType::PeakingEQ; break;
+            }
+            mAutoEqFiltersL[i].configure(type, mAutoEqFreqs[i], sr, mAutoEqGains[i], mAutoEqQs[i]);
+            mAutoEqFiltersR[i].configure(type, mAutoEqFreqs[i], sr, mAutoEqGains[i], mAutoEqQs[i]);
+            mAutoEqFiltersL[i].reset();
+            mAutoEqFiltersR[i].reset();
+        } else {
+            mAutoEqFiltersL[i].configure(FilterType::PeakingEQ, 1000.0f, sr, 0.0f, 1.0f);
+            mAutoEqFiltersR[i].configure(FilterType::PeakingEQ, 1000.0f, sr, 0.0f, 1.0f);
+            mAutoEqFiltersL[i].reset();
+            mAutoEqFiltersR[i].reset();
+        }
+    }
+}
+
+void EqualizerEngine::setReplayGain(float linearGain, bool hasGain) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mExternalGainLinear = std::max(0.01f, std::min(4.0f, linearGain));
+    mExternalGainActive = hasGain;
 }
 
 void EqualizerEngine::setCrossfeedStrength(float strength) {
@@ -162,9 +214,14 @@ void EqualizerEngine::reset() {
     mSoundCheckPowerSum = 0.0;
     mSoundCheckFrameCount = 0;
     mCurrentHeadroomLinear = mTargetHeadroomLinear;
+    for (int i = 0; i < NUM_AUTOEQ_BANDS; ++i) {
+        mAutoEqFiltersL[i].reset();
+        mAutoEqFiltersR[i].reset();
+    }
     // Snap switch crossfades to their targets after a seek/track change
     mEnabledMix = mEnabled ? 1.0f : 0.0f;
     mKaraokeMix = mKaraokeEnabled ? 1.0f : 0.0f;
+    mKaraokeDepth = mKaraokeDepthTarget;
     mBalanceCurrent = mBalanceTarget;
     mMonoMix = mMonoEnabled ? 1.0f : 0.0f;
     mFftProcessor.reset();
@@ -181,6 +238,19 @@ void EqualizerEngine::updateFilters_locked() {
     // Dual Crossover: 2nd-order Butterworth LowPass at 180Hz preserves kick/bass; HighPass at 4000Hz preserves cymbals/air
     mKaraokeFilterMidLP.configure(FilterType::LowPass, 180.0f, sr, 0.0f, 0.707f);
     mKaraokeFilterMidHP.configure(FilterType::HighPass, 4000.0f, sr, 0.0f, 0.707f);
+    // Reconfigure any loaded AutoEQ bands for the new sample rate
+    for (int i = 0; i < mAutoEqCount; ++i) {
+        FilterType type = FilterType::PeakingEQ;
+        switch (mAutoEqTypes[i]) {
+            case 1: type = FilterType::LowShelf; break;
+            case 2: type = FilterType::HighShelf; break;
+            case 3: type = FilterType::LowPass; break;
+            case 4: type = FilterType::HighPass; break;
+            default: type = FilterType::PeakingEQ; break;
+        }
+        mAutoEqFiltersL[i].configure(type, mAutoEqFreqs[i], sr, mAutoEqGains[i], mAutoEqQs[i]);
+        mAutoEqFiltersR[i].configure(type, mAutoEqFreqs[i], sr, mAutoEqGains[i], mAutoEqQs[i]);
+    }
 }
 
 void EqualizerEngine::updateHeadroom_locked() {
@@ -208,20 +278,25 @@ void EqualizerEngine::updateHeadroom_locked() {
 // the level is averaged over the whole track so far.
 inline void EqualizerEngine::applySoundCheckOutput(float& left, float& right) {
     if (mSoundCheckEnabled) {
-        // RMS target before applying the gain, so EQ and reverb changes pass through
-        const float power = (left * left + right * right) * 0.5f;
-        // Skip near-silent frames so gaps do not pull the average down
-        if (power > 1e-7f) {
-            mSoundCheckPowerSum += static_cast<double>(power);
-            ++mSoundCheckFrameCount;
-        }
-        if (mSoundCheckFrameCount > 0) {
-            const double meanPower = mSoundCheckPowerSum / static_cast<double>(mSoundCheckFrameCount);
-            const float rms = static_cast<float>(std::sqrt(meanPower));
-            if (rms > 1e-4f) {
-                const float desired = 0.158f / rms;
-                // Limit the range: cut up to -24 dB, boost up to +9 dB
-                mSoundCheckTargetGain = std::max(0.063f, std::min(2.82f, desired));
+        if (mExternalGainActive) {
+            // ReplayGain / R128 tag or track scan: right level from the first note
+            mSoundCheckTargetGain = std::max(0.063f, std::min(2.82f, mExternalGainLinear));
+        } else {
+            // RMS target before applying the gain, so EQ and reverb changes pass through
+            const float power = (left * left + right * right) * 0.5f;
+            // Skip near-silent frames so gaps do not pull the average down
+            if (power > 1e-7f) {
+                mSoundCheckPowerSum += static_cast<double>(power);
+                ++mSoundCheckFrameCount;
+            }
+            if (mSoundCheckFrameCount > 0) {
+                const double meanPower = mSoundCheckPowerSum / static_cast<double>(mSoundCheckFrameCount);
+                const float rms = static_cast<float>(std::sqrt(meanPower));
+                if (rms > 1e-4f) {
+                    const float desired = 0.158f / rms;
+                    // Limit the range: cut up to -24 dB, boost up to +9 dB
+                    mSoundCheckTargetGain = std::max(0.063f, std::min(2.82f, desired));
+                }
             }
         }
     } else {
@@ -265,7 +340,17 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
         std::abs(mBalanceTarget) > 1e-4f || std::abs(mBalanceCurrent) > 1e-4f ||
         mMonoMix > 1e-4f || std::abs(mSoundCheckGain - 1.0f) > 1e-4f;
     const bool eqActive = mEnabled || mEnabledMix > 1e-4f || mKaraokeMix > 1e-4f;
-    if (!eqActive && !needOutputStage) return;
+    if (mMonoBuffer.size() < static_cast<size_t>(numFrames)) {
+        mMonoBuffer.resize(numFrames);
+    }
+    if (!eqActive && !needOutputStage) {
+        // EQ bypassed with nothing to process: pass audio through, but feed the FFT visualizer
+        for (int i = 0; i < numFrames; ++i) {
+            mMonoBuffer[i] = (buffer[i * 2] + buffer[i * 2 + 1]) * 0.5f;
+        }
+        mFftProcessor.pushSamples(mMonoBuffer.data(), numFrames);
+        return;
+    }
 
     const float eqTarget = mEnabled ? 1.0f : 0.0f;
     const float karaokeTarget = mKaraokeEnabled ? 1.0f : 0.0f;
@@ -278,12 +363,10 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
             processOutputStage(left, right);
             buffer[i * 2] = left;
             buffer[i * 2 + 1] = right;
+            mMonoBuffer[i] = (left + right) * 0.5f;
         }
+        mFftProcessor.pushSamples(mMonoBuffer.data(), numFrames);
         return;
-    }
-
-    if (mMonoBuffer.size() < static_cast<size_t>(numFrames)) {
-        mMonoBuffer.resize(numFrames);
     }
 
     for (int i = 0; i < numFrames; ++i) {
@@ -292,11 +375,12 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
         // Smooth EQ bypass and Karaoke switching to prevent clicks
         mEnabledMix += mSwitchSmoothCoeff * (eqTarget - mEnabledMix);
         mKaraokeMix += mSwitchSmoothCoeff * (karaokeTarget - mKaraokeMix);
+        mKaraokeDepth += mSwitchSmoothCoeff * (mKaraokeDepthTarget - mKaraokeDepth);
 
         const float dryL = buffer[i * 2];
         const float dryR = buffer[i * 2 + 1];
-        float left = dryL * mCurrentHeadroomLinear;
-        float right = dryR * mCurrentHeadroomLinear;
+        float left = dryL * mCurrentHeadroomLinear * (mAutoEqEnabled ? mAutoEqPreamp : 1.0f);
+        float right = dryR * mCurrentHeadroomLinear * (mAutoEqEnabled ? mAutoEqPreamp : 1.0f);
 
         // 0. Real-Time Karaoke Mode (Dual-Crossover Vocal Cut: Sub-Bass + High-End Sparkle)
         if (mKaraokeMix > 1e-4f) {
@@ -304,7 +388,7 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
             float side = (left - right) * 0.5f;
             float midLow = mKaraokeFilterMidLP.process(mid);
             float midHigh = mKaraokeFilterMidHP.process(mid);
-            float keptMid = midLow + midHigh;
+            float keptMid = mid + (midLow + midHigh - mid) * mKaraokeDepth;
             const float cutL = keptMid + side;
             const float cutR = keptMid - side;
             left += (cutL - left) * mKaraokeMix;
@@ -327,6 +411,12 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
         for (int b = 0; b < NUM_EQ_BANDS; ++b) {
             left = mEqFiltersL[b].process(left);
             right = mEqFiltersR[b].process(right);
+        }
+        if (mAutoEqEnabled) {
+            for (int b = 0; b < mAutoEqCount; ++b) {
+                left = mAutoEqFiltersL[b].process(left);
+                right = mAutoEqFiltersR[b].process(right);
+            }
         }
 
         // 3.5. Studio Algorithmic Reverb (Freeverb: 8 combs + 4 allpasses)
@@ -358,7 +448,19 @@ void EqualizerEngine::process(int16_t* buffer, int numFrames) {
         std::abs(mBalanceTarget) > 1e-4f || std::abs(mBalanceCurrent) > 1e-4f ||
         mMonoMix > 1e-4f || std::abs(mSoundCheckGain - 1.0f) > 1e-4f;
     const bool eqActive = mEnabled || mEnabledMix > 1e-4f || mKaraokeMix > 1e-4f;
-    if (!eqActive && !needOutputStage) return;
+    if (mMonoBuffer.size() < static_cast<size_t>(numFrames)) {
+        mMonoBuffer.resize(numFrames);
+    }
+    if (!eqActive && !needOutputStage) {
+        // EQ bypassed with nothing to process: pass audio through, but feed the FFT visualizer
+        for (int i = 0; i < numFrames; ++i) {
+            float left = static_cast<float>(buffer[i * 2]) * int16ToFloat;
+            float right = static_cast<float>(buffer[i * 2 + 1]) * int16ToFloat;
+            mMonoBuffer[i] = (left + right) * 0.5f;
+        }
+        mFftProcessor.pushSamples(mMonoBuffer.data(), numFrames);
+        return;
+    }
 
     const float eqTarget = mEnabled ? 1.0f : 0.0f;
     const float karaokeTarget = mKaraokeEnabled ? 1.0f : 0.0f;
@@ -373,23 +475,22 @@ void EqualizerEngine::process(int16_t* buffer, int numFrames) {
             const int32_t outR = static_cast<int32_t>(right * floatToInt16);
             buffer[i * 2] = static_cast<int16_t>(std::max(-32768, std::min(32767, outL)));
             buffer[i * 2 + 1] = static_cast<int16_t>(std::max(-32768, std::min(32767, outR)));
+            mMonoBuffer[i] = (left + right) * 0.5f;
         }
+        mFftProcessor.pushSamples(mMonoBuffer.data(), numFrames);
         return;
-    }
-
-    if (mMonoBuffer.size() < static_cast<size_t>(numFrames)) {
-        mMonoBuffer.resize(numFrames);
     }
 
     for (int i = 0; i < numFrames; ++i) {
         mCurrentHeadroomLinear += 0.002f * (mTargetHeadroomLinear - mCurrentHeadroomLinear);
         mEnabledMix += mSwitchSmoothCoeff * (eqTarget - mEnabledMix);
         mKaraokeMix += mSwitchSmoothCoeff * (karaokeTarget - mKaraokeMix);
+        mKaraokeDepth += mSwitchSmoothCoeff * (mKaraokeDepthTarget - mKaraokeDepth);
 
         const float dryL = static_cast<float>(buffer[i * 2]) * int16ToFloat;
         const float dryR = static_cast<float>(buffer[i * 2 + 1]) * int16ToFloat;
-        float left = dryL * mCurrentHeadroomLinear;
-        float right = dryR * mCurrentHeadroomLinear;
+        float left = dryL * mCurrentHeadroomLinear * (mAutoEqEnabled ? mAutoEqPreamp : 1.0f);
+        float right = dryR * mCurrentHeadroomLinear * (mAutoEqEnabled ? mAutoEqPreamp : 1.0f);
 
         // 0. Real-Time Karaoke Mode (Dual-Crossover Vocal Cut: Sub-Bass + High-End Sparkle)
         if (mKaraokeMix > 1e-4f) {
@@ -397,7 +498,7 @@ void EqualizerEngine::process(int16_t* buffer, int numFrames) {
             float side = (left - right) * 0.5f;
             float midLow = mKaraokeFilterMidLP.process(mid);
             float midHigh = mKaraokeFilterMidHP.process(mid);
-            float keptMid = midLow + midHigh;
+            float keptMid = mid + (midLow + midHigh - mid) * mKaraokeDepth;
             const float cutL = keptMid + side;
             const float cutR = keptMid - side;
             left += (cutL - left) * mKaraokeMix;
@@ -420,6 +521,12 @@ void EqualizerEngine::process(int16_t* buffer, int numFrames) {
         for (int b = 0; b < NUM_EQ_BANDS; ++b) {
             left = mEqFiltersL[b].process(left);
             right = mEqFiltersR[b].process(right);
+        }
+        if (mAutoEqEnabled) {
+            for (int b = 0; b < mAutoEqCount; ++b) {
+                left = mAutoEqFiltersL[b].process(left);
+                right = mAutoEqFiltersR[b].process(right);
+            }
         }
 
         // 3.5. Studio Algorithmic Reverb (Freeverb: 8 combs + 4 allpasses)

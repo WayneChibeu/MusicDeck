@@ -49,10 +49,15 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
     private val binding get() = _binding!!
     private val viewModel: MainViewModel by activityViewModel()
     private val settingsManager: SettingsManager by inject()
+    private val cueMarkerDao: com.wayne.musicdeck.data.CueMarkerDao by inject()
     private var isTracking = false
     private var isWaveformSeeking = false
     private var boundPlayer: Player? = null
     private var currentWaveformTrackPath: String? = null
+    private var cueMarkersJob: kotlinx.coroutines.Job? = null
+    private var cueMarkersPath: String? = null
+    private var cueMarkersListener: Player.Listener? = null
+    private var cueMarkersPlayer: Player? = null
 
     private fun loadWaveformForTrack(trackPath: String?) {
         if (trackPath.isNullOrEmpty()) {
@@ -186,6 +191,7 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
 
         // Setup A-B Repeat Practice Looper
         setupAbLoopControls()
+        setupCueMarkers()
 
         // Apply dynamic visibility for A-B looper, audio stream pill, and waveform scrub bar
         applyPlayerControlVisibility()
@@ -1951,6 +1957,14 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
         // Remove player listener
         boundPlayer?.removeListener(playerListener)
         boundPlayer = null
+
+        // Stop cue marker observation
+        val markerListener = cueMarkersListener
+        if (markerListener != null) cueMarkersPlayer?.removeListener(markerListener)
+        cueMarkersPlayer = null
+        cueMarkersListener = null
+        cueMarkersJob?.cancel()
+        cueMarkersJob = null
         
         // Null out binding before super to prevent any lingering callbacks
         _binding = null
@@ -2256,6 +2270,93 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
         
         dialog.setContentView(container)
         dialog.show()
+    }
+
+    // ============================
+    // CUE MARKERS
+    // ============================
+
+    private fun setupCueMarkers() {
+        renderCueMarkers(emptyList())
+        viewModel.mediaController.observe(viewLifecycleOwner) { player ->
+            cueMarkersListener?.let { cueMarkersPlayer?.removeListener(it) }
+            cueMarkersListener = null
+            cueMarkersPlayer = player
+            if (player == null) return@observe
+            val listener = object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    refreshCueMarkers()
+                }
+            }
+            cueMarkersListener = listener
+            player.addListener(listener)
+            refreshCueMarkers()
+        }
+    }
+
+    private fun refreshCueMarkers() {
+        val path = viewModel.mediaController.value?.currentMediaItem?.mediaId
+        if (path.isNullOrEmpty()) {
+            cueMarkersPath = null
+            cueMarkersJob?.cancel()
+            renderCueMarkers(emptyList())
+            return
+        }
+        if (path == cueMarkersPath && cueMarkersJob?.isActive == true) return
+        cueMarkersPath = path
+        cueMarkersJob?.cancel()
+        cueMarkersJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                cueMarkerDao.observeMarkersForTrack(path).collect { markers ->
+                    if (_binding != null && cueMarkersPath == path) renderCueMarkers(markers)
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun renderCueMarkers(markers: List<com.wayne.musicdeck.data.TrackCueMarker>) {
+        val b = _binding ?: return
+        b.cueMarkersContainer.removeAllViews()
+        if (markers.isEmpty()) {
+            b.cueMarkersRow.visibility = View.GONE
+            return
+        }
+        b.cueMarkersRow.visibility = View.VISIBLE
+        val density = resources.displayMetrics.density
+        val padH = (10 * density).toInt()
+        val padV = (4 * density).toInt()
+        markers.forEach { marker ->
+            val chip = android.widget.TextView(requireContext()).apply {
+                text = "${marker.label} · ${formatTime(marker.positionMs)}"
+                textSize = 11f
+                setTextColor(android.graphics.Color.WHITE)
+                setBackgroundResource(R.drawable.bg_pill_glassmorphic)
+                setPadding(padH, padV, padH, padV)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (6 * density).toInt() }
+                setOnClickListener {
+                    viewModel.mediaController.value?.seekTo(marker.positionMs)
+                    DeckToast.show(binding.root, "Jumped to ${marker.label}", R.drawable.ic_tune)
+                }
+                setOnLongClickListener {
+                    com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                        .setTitle("Delete marker?")
+                        .setMessage("${marker.label} at ${formatTime(marker.positionMs)}")
+                        .setPositiveButton("Delete") { _, _ ->
+                            viewLifecycleOwner.lifecycleScope.launch {
+                                cueMarkerDao.deleteMarker(marker.id)
+                            }
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                    true
+                }
+            }
+            b.cueMarkersContainer.addView(chip)
+        }
     }
 
     // ============================

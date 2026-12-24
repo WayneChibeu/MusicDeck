@@ -3,7 +3,7 @@
 A modern, ad-free Android music player powered by the proprietary **DeckAcoustix™ Native C++ DSP Audio Engine** and Jetpack Media3.
 
 ## Download
-[**Download Latest APK (v3.3.0)**](https://github.com/WayneChibeu/MusicDeck/releases/download/v3.3.0/MusicDeck-v3.3.0.apk)
+[**Download Latest APK (v3.4.0)**](https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.0/MusicDeck-v3.4.0.apk)
 
 *Alternatively, view all [Releases](https://github.com/WayneChibeu/MusicDeck/releases).*
 
@@ -18,12 +18,17 @@ A modern, ad-free Android music player powered by the proprietary **DeckAcoustix
   - **Studio (Chu Moy)**: 700 Hz cutoff, -4.5 dB feed (nearfield monitor control room simulation)
 - **DeckAcoustix™ 64-Bit Native Audio Engine**: High-performance C++ DSP processing pipeline running at zero-allocation in-place execution with anti-pumping coupled peak limiter, dynamic headroom, and smooth parameter slewing.
 - **Parametric Equalizer with Interactive Frequency Response Graph**: 5-band cascaded biquad IIR filters with real-time smooth Bezier frequency curve visualization.
+- **AutoEQ Profile Import**: Load AutoEQ `ParametricEQ.txt` headphone correction curves as up to 10 native biquad filters plus preamp.
+- **Sound Check with ReplayGain / R128**: Reads stored loudness tags and a saved per-track loudness scan, so a track starts at the right level from the first note.
+- **Binaural Head Presets & Headphone Space**: Balanced, Wide Stage, Close Room and Cinema head models, plus one combined Headphone Space slider with presets.
+- **Cue Markers**: Save a named marker at any playback position. Tap a marker to jump there, long-press to delete it.
 - **Real-Time 60 FPS Spectrum Visualizer**: Radix-2 Fast Fourier Transform (FFT) 32-band ballistic decay analyzer rendered at silky 60 FPS.
 - **EQ Preset Community Sharing (`.deck` Files)**: Export, import, and trade custom sound profiles via the native Android Share sheet (WhatsApp, Telegram, Drive) with full crossfeed and EQ curve bundling.
 - **Bit-Perfect USB-DAC Passthrough**: High-resolution audio output with automatic sample-rate synchronization for external audiophile DACs and headphone amplifiers.
 - **Dual-Crossover Karaoke Cut**: Mid/side vocal cancellation preserving sub-bass punch and high-frequency acoustic air.
 - **Independent Tempo & Pitch Shifter**: High-quality WSOLA time-stretching (0.5x – 2.0x) and independent semitone pitch shifting (-12 to +12 semitones).
-- **Studio Algorithmic Reverb**: Schroeder-Freeverb algorithmic reverberator with adjustable room size, damping, and wet mix.
+- **Studio Algorithmic Reverb**: Schroeder-Freeverb algorithmic reverberator with adjustable room size, damping, and wet mix, with click-free on/off fading.
+- **Karaoke Cut Depth**: Adjustable vocal cut depth (80% default) with a smooth toggle fade.
 - **Resonant Bass Boost & Volume Booster**: Analog-modeled resonant low-shelf boost and clean pre-amp volume booster.
 
 ### Vehicle & Driving
@@ -36,7 +41,9 @@ A modern, ad-free Android music player powered by the proprietary **DeckAcoustix
 - **Persistent Active Queue**: MMKV-backed queue state that preserves exact track sequences and playback positions across background process reclaims.
 - **Synchronized Dual-Deck Crossfade**: Coordinated timeline shuffle ordering across dual ExoPlayer engines to prevent repeat tracks during transitions.
 - **Universal Wallpaper Dynamic Theming (AndroidX Palette)**: Direct wallpaper sampling guaranteeing rich, vibrant dynamic theming on all Android ROMs (ColorOS, HyperOS/MIUI, HiOS/XOS, OriginOS).
-- **Smart Playlists**: Intelligent multi-attribute keyword scoring for **Energy Boost** (high-tempo, dance, rock, workout) and **Chill Mode** (acoustic, ambient, ballads, piano) with custom vector iconography.
+- **Smart Playlists**: Intelligent multi-attribute keyword scoring for **Energy Boost** (high-tempo, dance, rock, workout) and **Chill Mode** (acoustic, ambient, ballads, piano) with custom vector iconography. Create your own rule-based playlists in Tools > Smart Playlists (play count, date added, lossless, length, BPM from tags, and song limit).
+- **ListenBrainz & Last.fm Scrobbling**: Native scrobbling from Tools > Scrobbling, plus the existing ASLFM broadcast for scrobbler apps.
+- **Backup & Restore**: Export and import playlists, play counts, EQ presets, hidden songs, tag edits, cue markers and play history without duplicates.
 - **Shake to Shuffle (Pocket-Safe)**: Proximity-guarded motion detection that sleeps inside pockets or bags to prevent accidental walking/jogging shuffles.
 - **Intelligent Lyrics Engine**: Synchronized LRC lyrics fetching with confidence scoring and anti-hallucination verification.
 - **Floating Desktop Lyrics**: Picture-in-picture lyric overlay for multitasking across apps.

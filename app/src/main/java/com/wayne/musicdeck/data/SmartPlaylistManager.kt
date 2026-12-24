@@ -68,6 +68,49 @@ class SmartPlaylistManager(
         }
     }
 
+    /**
+     * Evaluates a user-made rule-based smart playlist.
+     * bpmLookup is only called for songs when a BPM rule is set.
+     */
+    fun getCustomSmartPlaylist(
+        rules: SmartPlaylistRules,
+        bpmLookup: (String) -> Int? = { null }
+    ): List<Song> {
+        val now = System.currentTimeMillis()
+        val countByPath = playCounts.associateBy { it.filePath }
+        val losslessExt = setOf("flac", "wav", "alac", "ape", "aiff", "aif")
+
+        val filtered = allSongs.filter { song ->
+            val plays = countByPath[song.data]?.playCount ?: 0
+            if (rules.unplayedOnly && plays > 0) return@filter false
+            if (rules.minPlayCount > 0 && plays < rules.minPlayCount) return@filter false
+            if (rules.addedWithinDays > 0) {
+                val cutoff = now - rules.addedWithinDays * 86_400_000L
+                if (song.dateAdded * 1000L < cutoff) return@filter false
+            }
+            if (rules.losslessOnly) {
+                val ext = song.data.substringAfterLast('.', "").lowercase()
+                if (ext !in losslessExt) return@filter false
+            }
+            if (rules.minDurationMinutes > 0 && song.duration < rules.minDurationMinutes * 60_000L) return@filter false
+            if (rules.maxDurationMinutes > 0 && song.duration > rules.maxDurationMinutes * 60_000L) return@filter false
+            if (rules.minBpm > 0 || rules.maxBpm > 0) {
+                val bpm = bpmLookup(song.data) ?: return@filter false
+                if (rules.minBpm > 0 && bpm < rules.minBpm) return@filter false
+                if (rules.maxBpm > 0 && bpm > rules.maxBpm) return@filter false
+            }
+            true
+        }
+
+        val sorted = when {
+            rules.unplayedOnly -> filtered.shuffled()
+            rules.minPlayCount > 0 -> filtered.sortedByDescending { countByPath[it.data]?.playCount ?: 0 }
+            rules.addedWithinDays > 0 -> filtered.sortedByDescending { it.dateAdded }
+            else -> filtered.sortedWith(compareBy({ it.title.lowercase() }, { it.artist.lowercase() }))
+        }
+        return sorted.take(rules.limit.coerceIn(1, 500))
+    }
+
     private fun getSongSearchText(song: Song): String {
         return "${song.title} ${song.artist} ${song.album} ${song.data}".lowercase()
     }

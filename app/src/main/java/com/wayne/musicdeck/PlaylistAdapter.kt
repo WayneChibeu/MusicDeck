@@ -40,8 +40,13 @@ class PlaylistAdapter(
         fun bind(playlist: Playlist) {
             currentJob?.cancel()
             val isSmart = com.wayne.musicdeck.data.SmartPlaylistManager.isSmartPlaylist(playlist.id)
+            val isCustomSmart = com.wayne.musicdeck.data.SmartPlaylistStore.isCustomSmartPlaylist(playlist.id)
             binding.tvTitle.text = playlist.name
-            binding.tvArtist.text = if (isSmart) "Smart Auto-List" else "Playlist"
+            binding.tvArtist.text = when {
+                isCustomSmart -> "Smart Rule List"
+                isSmart -> "Smart Auto-List"
+                else -> "Playlist"
+            }
             
             binding.collageGrid.visibility = android.view.View.GONE
             binding.ivSingleArt.visibility = android.view.View.VISIBLE
@@ -82,7 +87,7 @@ class PlaylistAdapter(
                         binding.ivSingleArt.setBackgroundColor(android.graphics.Color.parseColor("#26FACC15"))
                     }
                     else -> {
-                        binding.ivSingleArt.setImageResource(R.drawable.ic_music_note)
+                        binding.ivSingleArt.setImageResource(if (isCustomSmart) R.drawable.ic_auto_fix else R.drawable.ic_music_note)
                         binding.ivSingleArt.setColorFilter(binding.root.context.getColor(R.color.colorNeon))
                         binding.ivSingleArt.setBackgroundColor(android.graphics.Color.parseColor("#22000000"))
                     }

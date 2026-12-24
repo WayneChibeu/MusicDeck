@@ -21,6 +21,7 @@ class PlayerMenuBottomSheet : BottomSheetDialogFragment() {
 
     private val viewModel: MainViewModel by activityViewModel()
     private val settingsManager: com.wayne.musicdeck.utils.SettingsManager by inject()
+    private val cueMarkerDao: com.wayne.musicdeck.data.CueMarkerDao by inject()
     private var currentPlaybackSpeed = 1.0f
     private val speeds = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
     private var currentSpeedIndex = 2
@@ -35,6 +36,11 @@ class PlayerMenuBottomSheet : BottomSheetDialogFragment() {
         savedInstanceState: Bundle?
     ): View? {
         return inflater.inflate(R.layout.bottom_sheet_player_menu, container, false)
+    }
+
+    private fun formatCueTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        return String.format(java.util.Locale.US, "%d:%02d", totalSec / 60, totalSec % 60)
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -55,6 +61,36 @@ class PlayerMenuBottomSheet : BottomSheetDialogFragment() {
         view.findViewById<View>(R.id.menuSleepTimer).setOnClickListener {
             dismiss()
             SleepTimerBottomSheetFragment().show(parentFragmentManager, "SleepTimer")
+        }
+
+        // Add Cue Marker at the current playback position
+        view.findViewById<View>(R.id.menuCueMarker)?.setOnClickListener {
+            val player = viewModel.mediaController.value
+            val path = player?.currentMediaItem?.mediaId
+            if (player == null || path.isNullOrEmpty()) {
+                DeckToast.show(view, "No song playing", R.drawable.ic_music_note)
+                return@setOnClickListener
+            }
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            val input = android.widget.EditText(requireContext()).apply {
+                hint = "Marker name (for example Solo or Drop)"
+                setText("Marker")
+                isSingleLine = true
+            }
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Add Cue Marker at ${formatCueTime(pos)}")
+                .setView(input)
+                .setPositiveButton("Save") { _, _ ->
+                    val label = input.text.toString().trim().ifEmpty { "Marker" }
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        cueMarkerDao.insertMarker(com.wayne.musicdeck.data.TrackCueMarker(
+                            songPath = path, label = label, positionMs = pos
+                        ))
+                        DeckToast.show(view, "Marker saved: $label", R.drawable.ic_tune)
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
 
         // Equalizer - hide if device doesn't support it

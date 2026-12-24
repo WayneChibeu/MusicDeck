@@ -13,6 +13,9 @@ interface CueMarkerDao {
     @Query("SELECT * FROM track_cue_markers WHERE songPath = :songPath ORDER BY positionMs ASC")
     suspend fun getMarkersForTrack(songPath: String): List<TrackCueMarker>
 
+    @Query("SELECT * FROM track_cue_markers")
+    suspend fun getAllMarkers(): List<TrackCueMarker>
+
     @Insert
     suspend fun insertMarker(marker: TrackCueMarker): Long
 

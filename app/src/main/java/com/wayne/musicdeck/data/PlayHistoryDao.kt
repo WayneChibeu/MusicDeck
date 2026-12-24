@@ -13,6 +13,9 @@ interface PlayHistoryDao {
     @Query("SELECT * FROM play_history ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentPlays(limit: Int = 100): List<PlayHistoryEntry>
 
+    @Query("SELECT * FROM play_history ORDER BY timestamp ASC")
+    suspend fun getAllPlays(): List<PlayHistoryEntry>
+
     @Query("SELECT COUNT(*) FROM play_history WHERE timestamp >= :sinceTimestamp")
     suspend fun getPlaysSince(sinceTimestamp: Long): Int
 

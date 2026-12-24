@@ -41,6 +41,12 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
         uri?.let { handleImportedUri(it) }
     }
 
+    private val autoEqLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { handleAutoEqUri(it) }
+    }
+
     // Built-in presets: name -> array of band values (normalized 0-100)
     private val builtInPresets = linkedMapOf(
         "MusicDeck Signature" to intArrayOf(62, 56, 52, 60, 68),
@@ -98,10 +104,13 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
             setupEqualizer(view)
             setupBassBoost(view)
             setupVolumeBoost(view)
+            setupHeadspace(view)
             setupVirtualizer(view)
+            setupSpatialPresets(view)
             setupCrossfeed(view)
             setupBalance(view)
             setupKaraoke(view)
+            setupAutoEq(view)
             setupExtremeBass(view)
             setupPresets(view)
             setupImportExportButtons(view)
@@ -558,11 +567,13 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
         val tvEqStatus = view.findViewById<TextView>(R.id.tvEqStatus) ?: return
         val isEnabled = AudioEffectManager.isEqEnabled(requireContext())
         switch.isChecked = isEnabled
-        tvEqStatus.text = if (isEnabled) "DeckAcoustix DSP • Active" else "DeckAcoustix DSP • Bypassed"
+        tvEqStatus.text = if (isEnabled) "DeckAcoustix DSP • Active"
+            else "Bypassed: EQ, bass, karaoke, reverb & spatial are off"
         
         switch.setOnCheckedChangeListener { _, isChecked ->
             AudioEffectManager.setEqEnabled(isChecked, requireContext())
-            tvEqStatus.text = if (isChecked) "DeckAcoustix DSP • Active" else "DeckAcoustix DSP • Bypassed"
+            tvEqStatus.text = if (isChecked) "DeckAcoustix DSP • Active"
+                else "Bypassed: EQ, bass, karaoke, reverb & spatial are off"
             eqGraphView?.setEqEnabled(isChecked)
             val status = if (isChecked) "ON" else "OFF"
             Toast.makeText(context, "Equalizer $status", Toast.LENGTH_SHORT).show()
@@ -614,14 +625,202 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
 
     private fun setupKaraoke(view: View) {
         val switchKaraoke = view.findViewById<MaterialSwitch>(R.id.switchKaraoke) ?: return
-        val isKaraoke = AudioEffectManager.isKaraokeEnabled(requireContext())
+        val ctx = requireContext()
+        val isKaraoke = AudioEffectManager.isKaraokeEnabled(ctx)
         switchKaraoke.isChecked = isKaraoke
 
         switchKaraoke.setOnCheckedChangeListener { _, isChecked ->
-            AudioEffectManager.setKaraokeEnabled(isChecked, requireContext())
+            AudioEffectManager.setKaraokeEnabled(isChecked, ctx)
             val status = if (isChecked) "ON" else "OFF"
             Toast.makeText(context, "Karaoke Mode $status", Toast.LENGTH_SHORT).show()
         }
+
+        // Vocal cut depth slider: 80% default gives a softer cut than full cancellation
+        val seekDepth = view.findViewById<SeekBar>(R.id.seekKaraokeDepth) ?: return
+        val tvDepth = view.findViewById<TextView>(R.id.tvKaraokeDepthValue) ?: return
+        attachTouchDisallow(seekDepth)
+        seekDepth.progress = AudioEffectManager.getSavedKaraokeDepth(ctx)
+        tvDepth.text = "${seekDepth.progress}%"
+        seekDepth.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                tvDepth.text = "$progress%"
+                AudioEffectManager.setKaraokeDepth(progress, ctx, saveToPrefs = false)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                seekBar?.parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                seekBar?.parent?.requestDisallowInterceptTouchEvent(false)
+                AudioEffectManager.setKaraokeDepth(seekBar?.progress ?: 80, ctx, saveToPrefs = true)
+            }
+        })
+    }
+
+    private fun setupSpatialPresets(view: View) {
+        val chipBalanced = view.findViewById<TextView>(R.id.chipSpatialBalanced) ?: return
+        val chipWide = view.findViewById<TextView>(R.id.chipSpatialWide) ?: return
+        val chipCinema = view.findViewById<TextView>(R.id.chipSpatialCinema) ?: return
+        val ctx = requireContext()
+
+        fun highlight(active: Int) {
+            styleChip(chipBalanced, active == 0)
+            styleChip(chipWide, active == 1)
+            styleChip(chipCinema, active == 3)
+        }
+
+        highlight(AudioEffectManager.getSavedSpatialPreset(ctx))
+        chipBalanced.setOnClickListener {
+            AudioEffectManager.setSpatialPreset(0, ctx)
+            highlight(0)
+        }
+        chipWide.setOnClickListener {
+            AudioEffectManager.setSpatialPreset(1, ctx)
+            highlight(1)
+        }
+        chipCinema.setOnClickListener {
+            AudioEffectManager.setSpatialPreset(3, ctx)
+            highlight(3)
+        }
+    }
+
+    private fun styleChip(chip: TextView, active: Boolean) {
+        chip.setBackgroundResource(if (active) R.drawable.bg_preset_pill_active else R.drawable.bg_preset_pill_inactive)
+        chip.setTextColor(
+            if (active) ContextCompat.getColor(chip.context, R.color.white)
+            else ContextCompat.getColor(chip.context, R.color.textSecondary)
+        )
+    }
+
+    private fun setupHeadspace(view: View) {
+        val seek = view.findViewById<SeekBar>(R.id.seekHeadspace) ?: return
+        val tvLevel = view.findViewById<TextView>(R.id.tvHeadspaceLevel) ?: return
+        val chipWide = view.findViewById<TextView>(R.id.chipSpaceWide) ?: return
+        val chipBalanced = view.findViewById<TextView>(R.id.chipSpaceBalanced) ?: return
+        val chipStudio = view.findViewById<TextView>(R.id.chipSpaceStudio) ?: return
+        val chipOff = view.findViewById<TextView>(R.id.chipSpaceOff) ?: return
+        val seekVirtualizer = view.findViewById<SeekBar>(R.id.seekVirtualizer)
+        val seekCrossfeed = view.findViewById<SeekBar>(R.id.seekCrossfeed)
+        val tvVirtualizerLevel = view.findViewById<TextView>(R.id.tvVirtualizerLevel)
+        val tvCrossfeedLevel = view.findViewById<TextView>(R.id.tvCrossfeedLevel)
+        val chipSubtle = view.findViewById<TextView>(R.id.chipCrossfeedSubtle)
+        val chipStandard = view.findViewById<TextView>(R.id.chipCrossfeedStandard)
+        val chipStudioMode = view.findViewById<TextView>(R.id.chipCrossfeedStudio)
+        val ctx = requireContext()
+        attachTouchDisallow(seek)
+
+        fun highlight(preset: Int?) {
+            styleChip(chipWide, preset == 1)
+            styleChip(chipBalanced, preset == 2)
+            styleChip(chipStudio, preset == 3)
+            styleChip(chipOff, preset == 4)
+        }
+
+        fun currentPreset(spatial: Int, cross: Int, mode: Int): Int? = when {
+            spatial == 0 && cross == 0 -> 4
+            spatial == 850 && cross == 250 && mode == 2 -> 1
+            spatial == 500 && cross == 500 && mode == 2 -> 2
+            spatial == 200 && cross == 800 && mode == 3 -> 3
+            else -> null
+        }
+
+        fun applyPair(spatial: Int, cross: Int, mode: Int, save: Boolean) {
+            AudioEffectManager.setVirtualizerStrength(spatial, ctx, saveToPrefs = save)
+            AudioEffectManager.setCrossfeedStrength(cross, ctx, saveToPrefs = save)
+            AudioEffectManager.setCrossfeedMode(mode, ctx, saveToPrefs = save)
+            seekVirtualizer?.progress = spatial
+            seekCrossfeed?.progress = cross
+            tvVirtualizerLevel?.text = "${spatial / 10}%"
+            if (cross == 0) tvCrossfeedLevel?.text = "Off"
+            else tvCrossfeedLevel?.text = "${if (mode == 1) "Meier" else if (mode == 3) "Chu Moy" else "Bauer"} ${cross / 10}%"
+            if (chipSubtle != null && chipStandard != null && chipStudioMode != null) {
+                updateCrossfeedChips(mode, chipSubtle, chipStandard, chipStudioMode)
+            }
+        }
+
+        val initialSpatial = AudioEffectManager.getSavedVirtualizerStrength(ctx)
+        val initialCross = AudioEffectManager.getSavedCrossfeedStrength(ctx)
+        val initialMode = AudioEffectManager.getSavedCrossfeedMode(ctx)
+        seek.progress = maxOf(initialSpatial, initialCross)
+        tvLevel.text = "${seek.progress / 10}%"
+        highlight(currentPreset(initialSpatial, initialCross, initialMode))
+
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                tvLevel.text = "${progress / 10}%"
+                applyPair(progress, progress, 2, save = false)
+                highlight(currentPreset(progress, progress, 2))
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                seekBar?.parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                seekBar?.parent?.requestDisallowInterceptTouchEvent(false)
+                val p = seekBar?.progress ?: return
+                applyPair(p, p, 2, save = true)
+            }
+        })
+
+        chipWide.setOnClickListener {
+            seek.progress = 850
+            tvLevel.text = "85%"
+            applyPair(850, 250, 2, save = true)
+            highlight(1)
+        }
+        chipBalanced.setOnClickListener {
+            seek.progress = 500
+            tvLevel.text = "50%"
+            applyPair(500, 500, 2, save = true)
+            highlight(2)
+        }
+        chipStudio.setOnClickListener {
+            seek.progress = 200
+            tvLevel.text = "20%"
+            applyPair(200, 800, 3, save = true)
+            highlight(3)
+        }
+        chipOff.setOnClickListener {
+            seek.progress = 0
+            tvLevel.text = "0%"
+            applyPair(0, 0, 2, save = true)
+            highlight(4)
+        }
+    }
+
+    private fun setupAutoEq(view: View) {
+        val tvName = view.findViewById<TextView>(R.id.tvAutoEqName) ?: return
+        updateAutoEqLabel(tvName)
+        view.findViewById<View>(R.id.btnImportAutoEq)?.setOnClickListener {
+            try {
+                autoEqLauncher.launch(arrayOf("*/*"))
+            } catch (e: Exception) {
+                Toast.makeText(context, "Cannot open file picker: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+        view.findViewById<View>(R.id.btnClearAutoEq)?.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            com.wayne.musicdeck.utils.AutoEqManager.clear(ctx)
+            updateAutoEqLabel(tvName)
+            Toast.makeText(ctx, "AutoEQ profile cleared", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun updateAutoEqLabel(tv: TextView) {
+        val ctx = context ?: return
+        val profile = com.wayne.musicdeck.utils.AutoEqManager.load(ctx)
+        tv.text = if (profile == null) "No profile loaded" else "${profile.name} • ${profile.bands.size} filters"
+    }
+
+    private fun handleAutoEqUri(uri: Uri) {
+        val ctx = context ?: return
+        val profile = com.wayne.musicdeck.utils.AutoEqManager.parseUri(ctx, uri)
+        if (profile == null) {
+            Toast.makeText(ctx, "Could not read AutoEQ profile. Use a ParametricEQ.txt file", Toast.LENGTH_LONG).show()
+            return
+        }
+        com.wayne.musicdeck.utils.AutoEqManager.apply(ctx, profile)
+        view?.findViewById<TextView>(R.id.tvAutoEqName)?.let { updateAutoEqLabel(it) }
+        Toast.makeText(ctx, "Applied AutoEQ: ${profile.name}", Toast.LENGTH_SHORT).show()
     }
 
     private fun setupExtremeBass(view: View) {

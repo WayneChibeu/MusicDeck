@@ -18,6 +18,7 @@
 namespace musicdeck {
 
 constexpr int NUM_EQ_BANDS = 5;
+constexpr int NUM_AUTOEQ_BANDS = 10;
 
 /**
  * Multi-band Native Audio Processing Engine.
@@ -59,6 +60,12 @@ public:
     void setKaraokeEnabled(bool enabled);
 
     /**
+     * Sets how deeply Karaoke mode removes the center channel.
+     * @param depth 0.0f (almost no cut) to 1.0f (full dual-crossover cut).
+     */
+    void setKaraokeDepth(float depth);
+
+    /**
      * Enables or disables Sound Check (automatic loudness normalization).
      */
     void setSoundCheckEnabled(bool enabled);
@@ -79,6 +86,25 @@ public:
      * @param strength Normalized value from 0.0f to 1.0f.
      */
     void setVirtualizerStrength(float strength);
+
+    /**
+     * Selects a binaural head preset for the 3D Binaural Spatializer.
+     * 0 = Balanced, 1 = Wide Stage, 2 = Close Room, 3 = Cinema.
+     */
+    void setSpatialPreset(int preset);
+
+    /**
+     * Loads an imported AutoEQ / parametric correction profile (up to 10 biquads).
+     * type: 0 = PeakingEQ, 1 = LowShelf, 2 = HighShelf, 3 = LowPass, 4 = HighPass.
+     */
+    void setAutoEq(const int* types, const float* freqs, const float* gains,
+                   const float* qs, int count, float preampDb, bool enabled);
+
+    /**
+     * Applies an external loudness gain (from ReplayGain / R128 tags or a track scan).
+     * When hasGain is false, Sound Check falls back to its own adaptive measurement.
+     */
+    void setReplayGain(float linearGain, bool hasGain);
 
     /**
      * Sets Headphone Crossfeed (Bauer Binaural) strength.
@@ -156,6 +182,21 @@ private:
     float mKaraokeMix = 0.0f;
     float mSwitchSmoothCoeff = 0.0015f;
 
+    // Karaoke cut depth (default 80% = softer cut) and smoothing
+    float mKaraokeDepthTarget = 0.8f;
+    float mKaraokeDepth = 0.8f;
+
+    // AutoEQ / imported parametric correction profile
+    bool mAutoEqEnabled = false;
+    int mAutoEqCount = 0;
+    int mAutoEqTypes[NUM_AUTOEQ_BANDS] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    float mAutoEqFreqs[NUM_AUTOEQ_BANDS] = { 0.0f };
+    float mAutoEqGains[NUM_AUTOEQ_BANDS] = { 0.0f };
+    float mAutoEqQs[NUM_AUTOEQ_BANDS] = { 1.0f };
+    float mAutoEqPreamp = 1.0f;
+    BiquadFilter mAutoEqFiltersL[NUM_AUTOEQ_BANDS];
+    BiquadFilter mAutoEqFiltersR[NUM_AUTOEQ_BANDS];
+
     // Stereo balance and mono downmix (output stage, smoothed)
     float mBalanceTarget = 0.0f;
     float mBalanceCurrent = 0.0f;
@@ -165,6 +206,8 @@ private:
 
     // Sound Check (track-to-track loudness normalization)
     bool mSoundCheckEnabled = false;
+    bool mExternalGainActive = false;
+    float mExternalGainLinear = 1.0f;
     double mSoundCheckPowerSum = 0.0;
     long long mSoundCheckFrameCount = 0;
     float mSoundCheckGain = 1.0f;

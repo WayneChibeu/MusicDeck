@@ -234,6 +234,31 @@ class SettingsManager(context: Context) {
         get() = kv.decodeBool("sound_check_enabled", false)
         set(value) { kv.encode("sound_check_enabled", value) }
 
+    // Native scrobbling credentials (entered by the user in Tools > Scrobbling)
+    var listenBrainzToken: String?
+        get() = kv.decodeString("listenbrainz_token", null)
+        set(value) { kv.encode("listenbrainz_token", value) }
+
+    var listenBrainzUser: String?
+        get() = kv.decodeString("listenbrainz_user", null)
+        set(value) { kv.encode("listenbrainz_user", value) }
+
+    var lastFmApiKey: String?
+        get() = kv.decodeString("lastfm_api_key", null)
+        set(value) { kv.encode("lastfm_api_key", value) }
+
+    var lastFmApiSecret: String?
+        get() = kv.decodeString("lastfm_api_secret", null)
+        set(value) { kv.encode("lastfm_api_secret", value) }
+
+    var lastFmSessionKey: String?
+        get() = kv.decodeString("lastfm_session_key", null)
+        set(value) { kv.encode("lastfm_session_key", value) }
+
+    var lastFmUser: String?
+        get() = kv.decodeString("lastfm_user", null)
+        set(value) { kv.encode("lastfm_user", value) }
+
     var isVisualizerEnabled: Boolean
         get() = kv.decodeBool("visualizer_enabled", true)
         set(value) { kv.encode("visualizer_enabled", value) }

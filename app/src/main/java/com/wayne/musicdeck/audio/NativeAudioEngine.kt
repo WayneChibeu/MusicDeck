@@ -89,6 +89,36 @@ object NativeAudioEngine {
         }
     }
 
+    fun setSpatialPreset(preset: Int) {
+        if (isLibraryLoaded) {
+            try {
+                nativeSetSpatialPreset(preset)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error setting native spatial preset", e)
+            }
+        }
+    }
+
+    fun setAutoEq(types: IntArray, freqs: FloatArray, gains: FloatArray, qs: FloatArray, preampDb: Float, enabled: Boolean) {
+        if (isLibraryLoaded) {
+            try {
+                nativeSetAutoEq(types, freqs, gains, qs, preampDb, enabled)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error setting native AutoEQ profile", e)
+            }
+        }
+    }
+
+    fun setReplayGain(linearGain: Float, hasGain: Boolean) {
+        if (isLibraryLoaded) {
+            try {
+                nativeSetReplayGain(linearGain, hasGain)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error setting native replay gain", e)
+            }
+        }
+    }
+
     fun setSoundCheckEnabled(enabled: Boolean) {
         if (isLibraryLoaded) {
             try {
@@ -145,6 +175,16 @@ object NativeAudioEngine {
                 nativeSetKaraokeEnabled(enabled)
             } catch (e: Exception) {
                 Log.e(TAG, "Error setting native karaoke state", e)
+            }
+        }
+    }
+
+    fun setKaraokeDepth(depth: Float) {
+        if (isLibraryLoaded) {
+            try {
+                nativeSetKaraokeDepth(depth)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error setting native karaoke depth", e)
             }
         }
     }
@@ -216,12 +256,16 @@ object NativeAudioEngine {
     private external fun nativeSetBassBoost(strength: Float)
     private external fun nativeSetVolumeBoost(gainDb: Float)
     private external fun nativeSetVirtualizer(strength: Float)
+    private external fun nativeSetSpatialPreset(preset: Int)
+    private external fun nativeSetAutoEq(types: IntArray, freqs: FloatArray, gains: FloatArray, qs: FloatArray, preampDb: Float, enabled: Boolean)
+    private external fun nativeSetReplayGain(linearGain: Float, hasGain: Boolean)
     private external fun nativeSetSoundCheckEnabled(enabled: Boolean)
     private external fun nativeSetBalance(balance: Float)
     private external fun nativeSetMonoEnabled(enabled: Boolean)
     private external fun nativeSetCrossfeedStrength(strength: Float)
     private external fun nativeSetCrossfeedMode(mode: Int)
     private external fun nativeSetKaraokeEnabled(enabled: Boolean)
+    private external fun nativeSetKaraokeDepth(depth: Float)
     private external fun nativeSetReverbParams(enabled: Boolean, roomSize: Float, damping: Float, wetLevel: Float, engineId: Int)
     private external fun nativeSetEnabled(enabled: Boolean)
     private external fun nativeReset(engineId: Int)

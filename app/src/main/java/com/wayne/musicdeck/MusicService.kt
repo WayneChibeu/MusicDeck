@@ -35,6 +35,9 @@ class MusicService : MediaLibraryService() {
     private var favoritesPlaylistId: Long = -1L
     private var mediaSession: MediaLibrarySession? = null
     private var sleepTimerJob: kotlinx.coroutines.Job? = null
+    private var gainLoadJob: kotlinx.coroutines.Job? = null
+    private var scrobbleJob: kotlinx.coroutines.Job? = null
+    private var stopFadeStarted = false
     private var isCurrentSongFavorite = false
     private lateinit var volumeManager: com.wayne.musicdeck.utils.VolumeManager
     private val customMetadataDao: com.wayne.musicdeck.data.CustomMetadataDao by inject()
@@ -64,7 +67,7 @@ class MusicService : MediaLibraryService() {
     private var decksReleased = false
     
     companion object {
-        private const val USER_AGENT = "MusicDeck/3.3.0"
+        private const val USER_AGENT = "MusicDeck/3.4.0"
         const val ACTION_SET_SLEEP_TIMER = "com.wayne.musicdeck.ACTION_SET_SLEEP_TIMER"
         const val ACTION_SET_SLEEP_TIMER_END_OF_SONG = "com.wayne.musicdeck.ACTION_SET_SLEEP_TIMER_END_OF_SONG"
         const val ACTION_CANCEL_SLEEP_TIMER = "com.wayne.musicdeck.ACTION_CANCEL_SLEEP_TIMER"
@@ -144,7 +147,9 @@ class MusicService : MediaLibraryService() {
         }
 
         secondaryExoPlayer = ExoPlayer.Builder(this, secondaryRenderersFactory)
-            .setAudioAttributes(AudioAttributes.DEFAULT, false) // false avoids competing for audio focus
+            // Audio focus is handed to whichever deck is active (see triggerPingPongCrossfade).
+            // Two decks with focus handling at the same time would pause each other.
+            .setAudioAttributes(AudioAttributes.DEFAULT, false)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build().apply {
                 setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
@@ -673,22 +678,24 @@ class MusicService : MediaLibraryService() {
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 if (stopAtEndOfCurrentSong && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                     stopAtEndOfCurrentSong = false
+                    stopFadeStarted = false
                     activeDeck.pause()
+                    volumeManager.resetVolume()
                     cancelSleepTimer()
                 }
 
-                if (isCrossfading) {
-                    // Prevent outgoing deck from ever starting playback of the incoming track
-                    standbyDeck.volume = 0f
-                    standbyDeck.pause()
-                    return
-                }
+                // The ping-pong crossfade drives both decks itself. Also ignore
+                // transitions from the standby deck, which is not the playing one.
+                if (isCrossfading) return
+                if (mediaItem == null || activeDeck.currentMediaItem?.mediaId != mediaItem.mediaId) return
 
                 suppressFadeIn = true
                 volumeManager.resetVolume()
                 clearAbLoop()
                 updateWidget(activeDeck)
+                applyTrackLoudness(mediaItem)
                 startPlayCountHeartbeat(mediaItem)
+                startScrobbleHeartbeat(mediaItem)
                 emitScrobbleBroadcast(mediaItem, state = 0) // START
 
                 // Track recently played for Smart Anti-Repeat Shuffle & persist active queue
@@ -707,6 +714,7 @@ class MusicService : MediaLibraryService() {
                     if (!isCrossfading) {
                         volumeManager.resetVolume()
                     }
+                    if (stopAtEndOfCurrentSong) stopFadeStarted = false
                     suppressFadeIn = false
 
                     startPlayCountHeartbeat(activeDeck.currentMediaItem)
@@ -763,11 +771,11 @@ class MusicService : MediaLibraryService() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    if (isCrossfading) {
+                    if (isCrossfading && standbyDeck.playbackState == Player.STATE_ENDED) {
                         standbyDeck.volume = 0f
                         standbyDeck.pause()
                     }
-                    if (settingsManager.isSunsetTransitionEnabled) {
+                    if (settingsManager.isSunsetTransitionEnabled && !isCrossfading) {
                         volumeManager.resetVolume()
                     }
                 }
@@ -880,6 +888,68 @@ class MusicService : MediaLibraryService() {
         }
     }
     
+    /** Loads ReplayGain / R128 tags or a cached track loudness scan for Sound Check. */
+    private fun applyTrackLoudness(mediaItem: androidx.media3.common.MediaItem?) {
+        gainLoadJob?.cancel()
+        // Do not decode or scan tracks when Sound Check is off.
+        if (!settingsManager.isSoundCheckEnabled) {
+            com.wayne.musicdeck.audio.NativeAudioEngine.setReplayGain(1.0f, false)
+            return
+        }
+        val path = mediaItem?.mediaId ?: return
+        gainLoadJob = serviceScope.launch {
+            val gainDb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    com.wayne.musicdeck.audio.LoudnessNormalizer.resolveGainDb(path)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (!isActive) return@launch
+            if (gainDb != null) {
+                val linear = Math.pow(10.0, gainDb.toDouble() / 20.0).toFloat()
+                com.wayne.musicdeck.audio.NativeAudioEngine.setReplayGain(linear, true)
+            } else {
+                com.wayne.musicdeck.audio.NativeAudioEngine.setReplayGain(1.0f, false)
+            }
+        }
+    }
+
+    /** Sends playing-now, then scrobbles at half the track (or 4 minutes), max once per track. */
+    private fun startScrobbleHeartbeat(mediaItem: androidx.media3.common.MediaItem?) {
+        scrobbleJob?.cancel()
+        val item = mediaItem ?: return
+        val title = item.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() } ?: return
+        val artist = item.mediaMetadata.artist?.toString().orEmpty()
+        val album = item.mediaMetadata.albumTitle?.toString().orEmpty()
+        val settings = SettingsManager(applicationContext)
+        if (!com.wayne.musicdeck.utils.ScrobbleManager.isListenBrainzReady(settings) &&
+            !com.wayne.musicdeck.utils.ScrobbleManager.isLastFmReady(settings)) return
+
+        val startedAtSec = System.currentTimeMillis() / 1000L
+        val base = com.wayne.musicdeck.utils.ScrobbleManager.Track(title, artist, album, 0, startedAtSec)
+        serviceScope.launch {
+            com.wayne.musicdeck.utils.ScrobbleManager.playingNow(applicationContext, base)
+        }
+        scrobbleJob = serviceScope.launch {
+            while (isActive) {
+                kotlinx.coroutines.delay(5000)
+                val deck = activeDeck
+                if (!deck.isPlaying) continue
+                val durMs = deck.duration
+                if (durMs <= 0L) continue
+                if (durMs < 30000L) return@launch
+                // Position only moves while audio plays, so pauses do not count as listening.
+                val posMs = deck.currentPosition
+                if (posMs >= 240000L || posMs >= durMs / 2) {
+                    val track = base.copy(durationSec = (durMs / 1000L).toInt())
+                    com.wayne.musicdeck.utils.ScrobbleManager.scrobble(applicationContext, track)
+                    return@launch
+                }
+            }
+        }
+    }
+
     private fun emitScrobbleBroadcast(mediaItem: androidx.media3.common.MediaItem?, state: Int) {
         val item = mediaItem ?: return
         val meta = item.mediaMetadata
@@ -961,6 +1031,27 @@ class MusicService : MediaLibraryService() {
                     }
                 }
                 
+                // Sleep timer "Stop After Current Song": gentle 3 second fade at the track end
+                if (stopAtEndOfCurrentSong && currentDeck.isPlaying && !stopFadeStarted) {
+                    val dur = currentDeck.duration
+                    val pos = currentDeck.currentPosition
+                    if (dur > 0L) {
+                        val remaining = dur - pos
+                        if (remaining in 1L..3000L) {
+                            stopFadeStarted = true
+                            volumeManager.fadeOut(remaining) {
+                                if (stopAtEndOfCurrentSong) {
+                                    stopAtEndOfCurrentSong = false
+                                    stopFadeStarted = false
+                                    activeDeck.pause()
+                                    volumeManager.resetVolume()
+                                    mediaSession?.setSessionExtras(android.os.Bundle())
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (settingsManager.isCrossfadeEnabled && !stopAtEndOfCurrentSong && currentDeck.isPlaying && !isCrossfading) {
                     val dur = currentDeck.duration
                     val pos = currentDeck.currentPosition
@@ -986,6 +1077,7 @@ class MusicService : MediaLibraryService() {
         
         val incomingDeck = standbyDeck
         val outgoingDeck = activeDeck
+        val outgoingPath = outgoingDeck.currentMediaItem?.mediaId
         
         // Prevent outgoing deck from auto-advancing to the incoming track when it finishes
         outgoingDeck.pauseAtEndOfMediaItems = true
@@ -1020,8 +1112,17 @@ class MusicService : MediaLibraryService() {
 
                 mediaSession?.setPlayer(activeForwardingPlayer)
                 volumeManager.player = activeDeck
+                // Hand audio focus to the incoming deck. Only one deck may handle focus,
+                // or the second deck pauses the first one.
+                standbyDeck.setAudioAttributes(AudioAttributes.DEFAULT, false)
+                activeDeck.setAudioAttributes(AudioAttributes.DEFAULT, true)
+                if (!activeDeck.playWhenReady) activeDeck.play()
                 updateWidget(activeDeck)
                 updateMediaSessionLayout(activeForwardingPlayer)
+
+                // The incoming deck is now active: load its loudness gain and scrobble info
+                applyTrackLoudness(activeDeck.currentMediaItem)
+                startScrobbleHeartbeat(activeDeck.currentMediaItem)
 
                 // 3. Smooth equal-power crossfade loop:
                 // activeDeck (incoming song) fades in 0 -> 1
@@ -1038,8 +1139,11 @@ class MusicService : MediaLibraryService() {
 
                     activeDeck.volume = gainIn
 
-                    // If outgoing deck has finished its track, silence and pause it immediately
-                    if (standbyDeck.playbackState == Player.STATE_ENDED || !standbyDeck.isPlaying) {
+                    // Silence the outgoing deck as soon as it ends or leaves its track
+                    val outgoingDone = standbyDeck.playbackState == Player.STATE_ENDED ||
+                        !standbyDeck.isPlaying ||
+                        (outgoingPath != null && standbyDeck.currentMediaItem?.mediaId != outgoingPath)
+                    if (outgoingDone) {
                         standbyDeck.volume = 0f
                         standbyDeck.pause()
                     } else {
@@ -1321,6 +1425,7 @@ class MusicService : MediaLibraryService() {
                 ACTION_SET_SLEEP_TIMER_END_OF_SONG -> {
                     cancelSleepTimer() // Clear any existing timer
                     stopAtEndOfCurrentSong = true
+                    stopFadeStarted = false
                     // Notify UI that we are in "End of Song" mode
                     val extras = android.os.Bundle().apply {
                         putLong("SLEEP_TIMER_REMAINING_MS", -1L) // -1 signifies End of Song mode
@@ -1582,8 +1687,10 @@ class MusicService : MediaLibraryService() {
             android.widget.Toast.makeText(this@MusicService, "Sleep timer set for $minutes min", android.widget.Toast.LENGTH_SHORT).show()
             val totalMillis = minutes * 60 * 1000L
             var remainingMillis = totalMillis
+            stopAtEndOfCurrentSong = false
+            stopFadeStarted = false
             
-            val fadeDuration = 50_000L // 50 seconds fade out (10% every 5s)
+            val fadeDuration = 50_000L // up to 50 seconds fade out
             
             // Ticker for Live Countdown
             while (remainingMillis > 0) {
@@ -1593,8 +1700,10 @@ class MusicService : MediaLibraryService() {
                 })
                 
                 if (remainingMillis <= fadeDuration) {
-                    volumeManager.fadeOut(fadeDuration) {
+                    // Fade over the time actually left, so the audio never keeps playing past the timer
+                    volumeManager.fadeOut(remainingMillis) {
                         mediaSession?.player?.pause()
+                        volumeManager.resetVolume()
                     }
                     break
                 }
@@ -1620,6 +1729,11 @@ class MusicService : MediaLibraryService() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         stopAtEndOfCurrentSong = false
+        stopFadeStarted = false
+        // Cancel any fade already in progress and bring the volume back to full
+        if (::volumeManager.isInitialized) {
+            volumeManager.resetVolume()
+        }
         
         val extras = android.os.Bundle()
         // Removing the key means no timer

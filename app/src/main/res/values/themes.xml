@@ -33,6 +33,15 @@
 
 
     
+    <!-- Transparent theme for the Last.fm browser callback activity (AppCompat needs Theme.Musicdeck parent). -->
+    <style name="Theme.Musicdeck.Translucent" parent="Theme.Musicdeck">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
     <style name="AlphabetLetter">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
