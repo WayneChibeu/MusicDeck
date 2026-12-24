@@ -592,6 +592,7 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
         seekBalance.progress = AudioEffectManager.getSavedBalance(ctx).coerceIn(-100, 100) + 100
         tvBalanceValue.text = formatBalance(seekBalance.progress - 100)
         switchMono.isChecked = AudioEffectManager.isMonoEnabled(ctx)
+        refreshSystemMonoTip(view)
 
         seekBalance.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -621,6 +622,20 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
         value == 0 -> "Center"
         value < 0 -> "L ${-value}%"
         else -> "R $value%"
+    }
+
+    private fun isSystemMonoAudioOn(ctx: Context): Boolean {
+        return try {
+            android.provider.Settings.Secure.getInt(ctx.contentResolver, "master_mono", 0) != 0
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun refreshSystemMonoTip(view: View?) {
+        val tip = view?.findViewById<TextView>(R.id.tvMonoAudioTip) ?: return
+        val ctx = context ?: return
+        tip.visibility = if (isSystemMonoAudioOn(ctx)) View.VISIBLE else View.GONE
     }
 
     private fun setupKaraoke(view: View) {
@@ -1240,6 +1255,7 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
         super.onResume()
         eqGraphView?.setRtaActive(true)
         refreshVolumeBoostUi()
+        refreshSystemMonoTip(view)
     }
 
     override fun onPause() {

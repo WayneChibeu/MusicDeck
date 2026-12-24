@@ -1,9 +1,9 @@
 {
-  "versionName": "3.4.0",
-  "versionCode": 96,
-  "releaseTitle": "MusicDeck v3.4.0",
-  "releaseNotes": "What's new in v3.4.0:\n- AutoEQ headphone profile import (up to 10 native filters plus preamp).\n- Sound Check reads ReplayGain / R128 tags and a saved per-track loudness scan.\n- Binaural head presets and one combined Headphone Space control.\n- Karaoke cut depth, click-free Reverb fade, and visualizer while EQ is off.\n- Audio focus handoff after crossfade, sleep timer fades, cue markers.\n- Rule-based Smart Playlists, ListenBrainz / Last.fm scrobbling, and full backup restore.",
-  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.0/MusicDeck-v3.4.0.apk",
-  "apkSize": 15270411,
-  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.4.0"
+  "versionName": "3.4.1",
+  "versionCode": 97,
+  "releaseTitle": "MusicDeck v3.4.1",
+  "releaseNotes": "What's new in v3.4.1:\n- The Mono audio tip in the Equalizer now checks the Android system setting.\n- The tip shows only when Android Mono audio is on. It stays hidden when Mono audio is off.\n- Everything from v3.4.0 is included.",
+  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.1/MusicDeck-v3.4.1.apk",
+  "apkSize": 14818663,
+  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.4.1"
 }

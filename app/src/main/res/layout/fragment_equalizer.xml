@@ -1135,9 +1135,11 @@
                 android:thumbTint="?attr/colorPrimary" />
 
             <TextView
+                android:id="@+id/tvMonoAudioTip"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Tip: Turn off Mono audio in Android Accessibility settings. It overrides balance."
+                android:visibility="gone"
+                android:text="Android Mono audio is on. It overrides balance. Turn it off in Accessibility settings."
                 android:textSize="11sp"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:alpha="0.7"
