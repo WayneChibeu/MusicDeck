@@ -14,6 +14,9 @@ EqualizerEngine::EqualizerEngine() {
     const float sr = static_cast<float>(mSampleRate);
     // Very slow gain change (8 s): evens out track-to-track loudness, not loud/quiet parts inside a song
     mSoundCheckGainCoeff = 1.0f - std::exp(-1.0f / (8.000f * sr));
+    // Short 15 ms smoothing for switches and output controls
+    mSwitchSmoothCoeff = 1.0f - std::exp(-1.0f / (0.015f * sr));
+    mOutputSmoothCoeff = mSwitchSmoothCoeff;
     updateFilters_locked();
     updateHeadroom_locked();
 }
@@ -28,6 +31,8 @@ void EqualizerEngine::setSampleRate(int sampleRate) {
         mSpatializer.setSampleRate(sampleRate);
         const float sr = static_cast<float>(sampleRate);
         mSoundCheckGainCoeff = 1.0f - std::exp(-1.0f / (8.000f * sr));
+        mSwitchSmoothCoeff = 1.0f - std::exp(-1.0f / (0.015f * sr));
+        mOutputSmoothCoeff = mSwitchSmoothCoeff;
         updateFilters_locked();
         reset();
     }
@@ -70,6 +75,16 @@ void EqualizerEngine::setKaraokeEnabled(bool enabled) {
 void EqualizerEngine::setSoundCheckEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(mMutex);
     mSoundCheckEnabled = enabled;
+}
+
+void EqualizerEngine::setBalance(float balance) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mBalanceTarget = std::max(-1.0f, std::min(1.0f, balance));
+}
+
+void EqualizerEngine::setMonoEnabled(bool enabled) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mMonoEnabled = enabled;
 }
 
 void EqualizerEngine::setVirtualizerStrength(float strength) {
@@ -147,6 +162,11 @@ void EqualizerEngine::reset() {
     mSoundCheckPowerSum = 0.0;
     mSoundCheckFrameCount = 0;
     mCurrentHeadroomLinear = mTargetHeadroomLinear;
+    // Snap switch crossfades to their targets after a seek/track change
+    mEnabledMix = mEnabled ? 1.0f : 0.0f;
+    mKaraokeMix = mKaraokeEnabled ? 1.0f : 0.0f;
+    mBalanceCurrent = mBalanceTarget;
+    mMonoMix = mMonoEnabled ? 1.0f : 0.0f;
     mFftProcessor.reset();
 }
 
@@ -207,22 +227,55 @@ inline void EqualizerEngine::applySoundCheckOutput(float& left, float& right) {
     } else {
         mSoundCheckTargetGain = 1.0f;
     }
+    // Smoothly slew toward the target and apply the gain to the output.
+    mSoundCheckGain += mSoundCheckGainCoeff * (mSoundCheckTargetGain - mSoundCheckGain);
+    left *= mSoundCheckGain;
+    right *= mSoundCheckGain;
+}
+
+// Final output stage shared by the EQ path and the bypassed path:
+// stereo balance, mono downmix, Sound Check gain, and peak limiter.
+inline void EqualizerEngine::processOutputStage(float& left, float& right) {
+    applySoundCheckOutput(left, right);
+    mLimiter.process(left, right);
+
+    // Balance and mono only cut or average, so they stay safe after the limiter.
+    // They also stay out of the Sound Check measurement so it is not undone.
+    mBalanceCurrent += mOutputSmoothCoeff * (mBalanceTarget - mBalanceCurrent);
+    const float monoTarget = mMonoEnabled ? 1.0f : 0.0f;
+    mMonoMix += mOutputSmoothCoeff * (monoTarget - mMonoMix);
+
+    if (mMonoMix > 1e-4f) {
+        const float mid = (left + right) * 0.5f;
+        left += (mid - left) * mMonoMix;
+        right += (mid - right) * mMonoMix;
+    }
+    if (mBalanceCurrent > 1e-4f) {
+        left *= 1.0f - mBalanceCurrent;
+    } else if (mBalanceCurrent < -1e-4f) {
+        right *= 1.0f + mBalanceCurrent;
+    }
 }
 
 void EqualizerEngine::process(float* buffer, int numFrames) {
     if (buffer == nullptr || numFrames <= 0) return;
-    // When EQ is bypassed, Sound Check can still run on its own
-    if (!mEnabled && !mSoundCheckEnabled && std::abs(mSoundCheckGain - 1.0f) < 1e-4f) return;
-
     std::lock_guard<std::mutex> lock(mMutex);
 
-    if (!mEnabled) {
-        // EQ bypassed: apply Sound Check only and pass the audio through unchanged
+    const bool needOutputStage = mSoundCheckEnabled || mMonoEnabled ||
+        std::abs(mBalanceTarget) > 1e-4f || std::abs(mBalanceCurrent) > 1e-4f ||
+        mMonoMix > 1e-4f || std::abs(mSoundCheckGain - 1.0f) > 1e-4f;
+    const bool eqActive = mEnabled || mEnabledMix > 1e-4f || mKaraokeMix > 1e-4f;
+    if (!eqActive && !needOutputStage) return;
+
+    const float eqTarget = mEnabled ? 1.0f : 0.0f;
+    const float karaokeTarget = mKaraokeEnabled ? 1.0f : 0.0f;
+
+    if (!eqActive) {
+        // EQ bypassed: run only the output stage and pass the audio through unchanged
         for (int i = 0; i < numFrames; ++i) {
             float left = buffer[i * 2];
             float right = buffer[i * 2 + 1];
-            applySoundCheckOutput(left, right);
-            mLimiter.process(left, right);
+            processOutputStage(left, right);
             buffer[i * 2] = left;
             buffer[i * 2 + 1] = right;
         }
@@ -236,19 +289,26 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
     for (int i = 0; i < numFrames; ++i) {
         // Smooth headroom slew to prevent slider zipper noise
         mCurrentHeadroomLinear += 0.002f * (mTargetHeadroomLinear - mCurrentHeadroomLinear);
+        // Smooth EQ bypass and Karaoke switching to prevent clicks
+        mEnabledMix += mSwitchSmoothCoeff * (eqTarget - mEnabledMix);
+        mKaraokeMix += mSwitchSmoothCoeff * (karaokeTarget - mKaraokeMix);
 
-        float left = buffer[i * 2] * mCurrentHeadroomLinear;
-        float right = buffer[i * 2 + 1] * mCurrentHeadroomLinear;
+        const float dryL = buffer[i * 2];
+        const float dryR = buffer[i * 2 + 1];
+        float left = dryL * mCurrentHeadroomLinear;
+        float right = dryR * mCurrentHeadroomLinear;
 
         // 0. Real-Time Karaoke Mode (Dual-Crossover Vocal Cut: Sub-Bass + High-End Sparkle)
-        if (mKaraokeEnabled) {
+        if (mKaraokeMix > 1e-4f) {
             float mid = (left + right) * 0.5f;
             float side = (left - right) * 0.5f;
             float midLow = mKaraokeFilterMidLP.process(mid);
             float midHigh = mKaraokeFilterMidHP.process(mid);
             float keptMid = midLow + midHigh;
-            left = keptMid + side;
-            right = keptMid - side;
+            const float cutL = keptMid + side;
+            const float cutR = keptMid - side;
+            left += (cutL - left) * mKaraokeMix;
+            right += (cutR - right) * mKaraokeMix;
         }
 
         // 0.5. Headphone Crossfeed (Bauer Binaural DSP / BS2B: acoustic head shadow & crossfeed)
@@ -272,12 +332,12 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
         // 3.5. Studio Algorithmic Reverb (Freeverb: 8 combs + 4 allpasses)
         mReverb.processSample(left, right);
 
-        // 4. Measure Sound Check on the post-EQ, post-reverb signal so a big EQ boost
-        // still lands on the target level. Apply the gain after this measurement.
-        applySoundCheckOutput(left, right);
+        // 4. Blend processed signal with dry signal for a click-free EQ bypass
+        left = dryL + (left - dryL) * mEnabledMix;
+        right = dryR + (right - dryR) * mEnabledMix;
 
-        // 5. Studio Coupled Peak Limiter (Prevents all digital clipping transparently)
-        mLimiter.process(left, right);
+        // 5. Output stage: balance, mono downmix, Sound Check, peak limiter
+        processOutputStage(left, right);
 
         buffer[i * 2] = left;
         buffer[i * 2 + 1] = right;
@@ -289,21 +349,26 @@ void EqualizerEngine::process(float* buffer, int numFrames) {
 
 void EqualizerEngine::process(int16_t* buffer, int numFrames) {
     if (buffer == nullptr || numFrames <= 0) return;
-    // When EQ is bypassed, Sound Check can still run on its own
-    if (!mEnabled && !mSoundCheckEnabled && std::abs(mSoundCheckGain - 1.0f) < 1e-4f) return;
-
     constexpr float int16ToFloat = 1.0f / 32768.0f;
     constexpr float floatToInt16 = 32767.0f;
 
     std::lock_guard<std::mutex> lock(mMutex);
 
-    if (!mEnabled) {
-        // EQ bypassed: apply Sound Check only and pass the audio through unchanged
+    const bool needOutputStage = mSoundCheckEnabled || mMonoEnabled ||
+        std::abs(mBalanceTarget) > 1e-4f || std::abs(mBalanceCurrent) > 1e-4f ||
+        mMonoMix > 1e-4f || std::abs(mSoundCheckGain - 1.0f) > 1e-4f;
+    const bool eqActive = mEnabled || mEnabledMix > 1e-4f || mKaraokeMix > 1e-4f;
+    if (!eqActive && !needOutputStage) return;
+
+    const float eqTarget = mEnabled ? 1.0f : 0.0f;
+    const float karaokeTarget = mKaraokeEnabled ? 1.0f : 0.0f;
+
+    if (!eqActive) {
+        // EQ bypassed: run only the output stage and pass the audio through unchanged
         for (int i = 0; i < numFrames; ++i) {
             float left = static_cast<float>(buffer[i * 2]) * int16ToFloat;
             float right = static_cast<float>(buffer[i * 2 + 1]) * int16ToFloat;
-            applySoundCheckOutput(left, right);
-            mLimiter.process(left, right);
+            processOutputStage(left, right);
             const int32_t outL = static_cast<int32_t>(left * floatToInt16);
             const int32_t outR = static_cast<int32_t>(right * floatToInt16);
             buffer[i * 2] = static_cast<int16_t>(std::max(-32768, std::min(32767, outL)));
@@ -318,19 +383,25 @@ void EqualizerEngine::process(int16_t* buffer, int numFrames) {
 
     for (int i = 0; i < numFrames; ++i) {
         mCurrentHeadroomLinear += 0.002f * (mTargetHeadroomLinear - mCurrentHeadroomLinear);
+        mEnabledMix += mSwitchSmoothCoeff * (eqTarget - mEnabledMix);
+        mKaraokeMix += mSwitchSmoothCoeff * (karaokeTarget - mKaraokeMix);
 
-        float left = (static_cast<float>(buffer[i * 2]) * int16ToFloat) * mCurrentHeadroomLinear;
-        float right = (static_cast<float>(buffer[i * 2 + 1]) * int16ToFloat) * mCurrentHeadroomLinear;
+        const float dryL = static_cast<float>(buffer[i * 2]) * int16ToFloat;
+        const float dryR = static_cast<float>(buffer[i * 2 + 1]) * int16ToFloat;
+        float left = dryL * mCurrentHeadroomLinear;
+        float right = dryR * mCurrentHeadroomLinear;
 
         // 0. Real-Time Karaoke Mode (Dual-Crossover Vocal Cut: Sub-Bass + High-End Sparkle)
-        if (mKaraokeEnabled) {
+        if (mKaraokeMix > 1e-4f) {
             float mid = (left + right) * 0.5f;
             float side = (left - right) * 0.5f;
             float midLow = mKaraokeFilterMidLP.process(mid);
             float midHigh = mKaraokeFilterMidHP.process(mid);
             float keptMid = midLow + midHigh;
-            left = keptMid + side;
-            right = keptMid - side;
+            const float cutL = keptMid + side;
+            const float cutR = keptMid - side;
+            left += (cutL - left) * mKaraokeMix;
+            right += (cutR - right) * mKaraokeMix;
         }
 
         // 0.5. Headphone Crossfeed (Bauer Binaural DSP / BS2B: acoustic head shadow & crossfeed)
@@ -354,11 +425,12 @@ void EqualizerEngine::process(int16_t* buffer, int numFrames) {
         // 3.5. Studio Algorithmic Reverb (Freeverb: 8 combs + 4 allpasses)
         mReverb.processSample(left, right);
 
-        // 4. Measure Sound Check on the post-EQ, post-reverb signal and apply the gain.
-        applySoundCheckOutput(left, right);
+        // 4. Blend processed signal with dry signal for a click-free EQ bypass
+        left = dryL + (left - dryL) * mEnabledMix;
+        right = dryR + (right - dryR) * mEnabledMix;
 
-        // 5. Studio Coupled Peak Limiter
-        mLimiter.process(left, right);
+        // 5. Output stage: balance, mono downmix, Sound Check, peak limiter
+        processOutputStage(left, right);
 
         // 6. Convert back to int16 with safety clamping
         int32_t outL = static_cast<int32_t>(left * floatToInt16);

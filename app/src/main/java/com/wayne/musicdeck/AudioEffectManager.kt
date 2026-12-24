@@ -168,6 +168,10 @@ object AudioEffectManager {
         val wetLevel = prefs.getFloat("reverb_wet_level", 0.35f)
         NativeAudioEngine.setReverbParams(isReverb, roomSize, damping, wetLevel)
 
+        // Restore Stereo Balance and Mono Downmix into Native C++ DSP Engine
+        NativeAudioEngine.setBalance(prefs.getInt("balance", 0) / 100f)
+        NativeAudioEngine.setMonoEnabled(prefs.getBoolean("mono_enabled", false))
+
         // Restore Extreme Bass
         if (prefs.getBoolean("extreme_bass_enabled", false)) {
             applyExtremeBass()
@@ -366,6 +370,36 @@ object AudioEffectManager {
         // Hold the saved volume boost back while Sound Check is on, restore it when off
         val savedGain = getSavedVolumeBoostGain(context)
         NativeAudioEngine.setVolumeBoost(if (enabled) 0f else savedGain / 100f)
+    }
+
+    fun setBalance(progress: Int, context: Context, saveToPrefs: Boolean = true) {
+        // progress is -100 (full left) to +100 (full right), 0 is center
+        val clamped = progress.coerceIn(-100, 100)
+        NativeAudioEngine.setBalance(clamped / 100f)
+        if (saveToPrefs) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt("balance", clamped)
+                .apply()
+        }
+    }
+
+    fun getSavedBalance(context: Context): Int {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt("balance", 0)
+    }
+
+    fun setMonoEnabled(enabled: Boolean, context: Context) {
+        NativeAudioEngine.setMonoEnabled(enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("mono_enabled", enabled)
+            .apply()
+    }
+
+    fun isMonoEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("mono_enabled", false)
     }
 
     fun setKaraokeEnabled(enabled: Boolean, context: Context) {

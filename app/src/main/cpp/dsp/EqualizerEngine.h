@@ -64,6 +64,17 @@ public:
     void setSoundCheckEnabled(bool enabled);
 
     /**
+     * Sets stereo balance.
+     * @param balance -1.0f (full left) to +1.0f (full right), 0.0f is center.
+     */
+    void setBalance(float balance);
+
+    /**
+     * Enables or disables mono downmix (same signal in both ears).
+     */
+    void setMonoEnabled(bool enabled);
+
+    /**
      * Sets the 3D Binaural Spatializer strength.
      * @param strength Normalized value from 0.0f to 1.0f.
      */
@@ -122,6 +133,7 @@ private:
     void updateFilters_locked();
     void updateHeadroom_locked();
     void updateEffectMix_locked();
+    inline void processOutputStage(float& left, float& right);
     inline void applySoundCheckOutput(float& left, float& right);
 
     int mSampleRate = 44100;
@@ -138,6 +150,18 @@ private:
     // Crossfeed targets before shared-budget scaling
     float mVirtualizerTarget = 0.0f;
     float mCrossfeedTarget = 0.0f;
+
+    // Smooth EQ bypass crossfade and karaoke switch (15 ms) to prevent clicks
+    float mEnabledMix = 1.0f;
+    float mKaraokeMix = 0.0f;
+    float mSwitchSmoothCoeff = 0.0015f;
+
+    // Stereo balance and mono downmix (output stage, smoothed)
+    float mBalanceTarget = 0.0f;
+    float mBalanceCurrent = 0.0f;
+    bool mMonoEnabled = false;
+    float mMonoMix = 0.0f;
+    float mOutputSmoothCoeff = 0.0015f;
 
     // Sound Check (track-to-track loudness normalization)
     bool mSoundCheckEnabled = false;

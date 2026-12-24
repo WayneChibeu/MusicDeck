@@ -99,6 +99,26 @@ object NativeAudioEngine {
         }
     }
 
+    fun setBalance(balance: Float) {
+        if (isLibraryLoaded) {
+            try {
+                nativeSetBalance(balance)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error setting native balance", e)
+            }
+        }
+    }
+
+    fun setMonoEnabled(enabled: Boolean) {
+        if (isLibraryLoaded) {
+            try {
+                nativeSetMonoEnabled(enabled)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error setting native mono downmix", e)
+            }
+        }
+    }
+
     fun setCrossfeedStrength(strength: Float) {
         if (isLibraryLoaded) {
             try {
@@ -197,6 +217,8 @@ object NativeAudioEngine {
     private external fun nativeSetVolumeBoost(gainDb: Float)
     private external fun nativeSetVirtualizer(strength: Float)
     private external fun nativeSetSoundCheckEnabled(enabled: Boolean)
+    private external fun nativeSetBalance(balance: Float)
+    private external fun nativeSetMonoEnabled(enabled: Boolean)
     private external fun nativeSetCrossfeedStrength(strength: Float)
     private external fun nativeSetCrossfeedMode(mode: Int)
     private external fun nativeSetKaraokeEnabled(enabled: Boolean)

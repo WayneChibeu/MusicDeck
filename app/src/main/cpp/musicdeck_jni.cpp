@@ -70,6 +70,20 @@ Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetSoundCheckEnabled(JNIE
 }
 
 JNIEXPORT void JNICALL
+Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetBalance(JNIEnv* env, jobject thiz, jfloat balance) {
+    for (int i = 0; i < MAX_ENGINES; ++i) {
+        if (sEngines[i]) sEngines[i]->setBalance(balance);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetMonoEnabled(JNIEnv* env, jobject thiz, jboolean enabled) {
+    for (int i = 0; i < MAX_ENGINES; ++i) {
+        if (sEngines[i]) sEngines[i]->setMonoEnabled(enabled != 0);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_wayne_musicdeck_audio_NativeAudioEngine_nativeSetCrossfeedStrength(JNIEnv* env, jobject thiz, jfloat strength) {
     for (int i = 0; i < MAX_ENGINES; ++i) {
         if (sEngines[i]) sEngines[i]->setCrossfeedStrength(strength);

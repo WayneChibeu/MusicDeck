@@ -100,6 +100,7 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
             setupVolumeBoost(view)
             setupVirtualizer(view)
             setupCrossfeed(view)
+            setupBalance(view)
             setupKaraoke(view)
             setupExtremeBass(view)
             setupPresets(view)
@@ -568,6 +569,49 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun setupBalance(view: View) {
+        val seekBalance = view.findViewById<SeekBar>(R.id.seekBalance) ?: return
+        val tvBalanceValue = view.findViewById<TextView>(R.id.tvBalanceValue) ?: return
+        val switchMono = view.findViewById<MaterialSwitch>(R.id.switchMono) ?: return
+        val ctx = requireContext()
+
+        attachTouchDisallow(seekBalance)
+
+        seekBalance.max = 200
+        seekBalance.progress = AudioEffectManager.getSavedBalance(ctx).coerceIn(-100, 100) + 100
+        tvBalanceValue.text = formatBalance(seekBalance.progress - 100)
+        switchMono.isChecked = AudioEffectManager.isMonoEnabled(ctx)
+
+        seekBalance.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val value = progress - 100
+                    tvBalanceValue.text = formatBalance(value)
+                    AudioEffectManager.setBalance(value, ctx, saveToPrefs = false)
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                seekBar?.parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                seekBar?.parent?.requestDisallowInterceptTouchEvent(false)
+                val value = (seekBar?.progress ?: 100) - 100
+                AudioEffectManager.setBalance(value, ctx, saveToPrefs = true)
+            }
+        })
+
+        switchMono.setOnCheckedChangeListener { _, isChecked ->
+            AudioEffectManager.setMonoEnabled(isChecked, ctx)
+            Toast.makeText(context, if (isChecked) "Mono downmix ON" else "Mono downmix OFF", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun formatBalance(value: Int): String = when {
+        value == 0 -> "Center"
+        value < 0 -> "L ${-value}%"
+        else -> "R $value%"
+    }
+
     private fun setupKaraoke(view: View) {
         val switchKaraoke = view.findViewById<MaterialSwitch>(R.id.switchKaraoke) ?: return
         val isKaraoke = AudioEffectManager.isKaraokeEnabled(requireContext())
@@ -958,6 +1002,18 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
                 updateCrossfeedChips(2, chipSubtle, chipStandard, chipStudio)
             }
             
+            // Reset stereo balance to center and mono downmix to off
+            val seekBalance = view.findViewById<SeekBar>(R.id.seekBalance)
+            val tvBalanceValue = view.findViewById<TextView>(R.id.tvBalanceValue)
+            seekBalance?.progress = 100
+            tvBalanceValue?.text = "Center"
+            AudioEffectManager.setBalance(0, requireContext())
+            val switchMono = view.findViewById<MaterialSwitch>(R.id.switchMono)
+            if (switchMono?.isChecked == true) {
+                switchMono.isChecked = false
+                AudioEffectManager.setMonoEnabled(false, requireContext())
+            }
+
             // Turn off extreme bass
             val switchExtreme = view.findViewById<MaterialSwitch>(R.id.switchExtremeBass)
             if (switchExtreme?.isChecked == true) {
