@@ -67,7 +67,7 @@ class MusicService : MediaLibraryService() {
     private var decksReleased = false
     
     companion object {
-        private const val USER_AGENT = "MusicDeck/3.4.1"
+        private const val USER_AGENT = "MusicDeck/3.4.2"
         const val ACTION_SET_SLEEP_TIMER = "com.wayne.musicdeck.ACTION_SET_SLEEP_TIMER"
         const val ACTION_SET_SLEEP_TIMER_END_OF_SONG = "com.wayne.musicdeck.ACTION_SET_SLEEP_TIMER_END_OF_SONG"
         const val ACTION_CANCEL_SLEEP_TIMER = "com.wayne.musicdeck.ACTION_CANCEL_SLEEP_TIMER"

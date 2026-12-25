@@ -1,9 +1,9 @@
 {
-  "versionName": "3.4.1",
-  "versionCode": 97,
-  "releaseTitle": "MusicDeck v3.4.1",
-  "releaseNotes": "What's new in v3.4.1:\n- The Mono audio tip in the Equalizer now checks the Android system setting.\n- The tip shows only when Android Mono audio is on. It stays hidden when Mono audio is off.\n- Everything from v3.4.0 is included.",
-  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.1/MusicDeck-v3.4.1.apk",
-  "apkSize": 14818663,
-  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.4.1"
+  "versionName": "3.4.2",
+  "versionCode": 98,
+  "releaseTitle": "MusicDeck v3.4.2",
+  "releaseNotes": "What's new in v3.4.2:\n- The player controls row (Repeat/Shuffle, Previous, Play/Pause, Next, Queue) is back at the same height as v3.3.0.\n- Cue markers now float over the bottom of the album art and no longer push the buttons down.\n- The Mono audio tip check from v3.4.1 is included.",
+  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.2/MusicDeck-v3.4.2.apk",
+  "apkSize": 14818667,
+  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.4.2"
 }

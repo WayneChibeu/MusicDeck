@@ -181,7 +181,7 @@ object ScrobbleManager {
                     readTimeout = 8000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    setRequestProperty("User-Agent", "MusicDeck/3.4.1")
+                    setRequestProperty("User-Agent", "MusicDeck/3.4.2")
                     headers.forEach { (k, v) -> setRequestProperty(k, v) }
                 }
                 conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
@@ -205,7 +205,7 @@ object ScrobbleManager {
                 readTimeout = 8000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
-                setRequestProperty("User-Agent", "MusicDeck/3.4.1")
+                setRequestProperty("User-Agent", "MusicDeck/3.4.2")
             }
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode

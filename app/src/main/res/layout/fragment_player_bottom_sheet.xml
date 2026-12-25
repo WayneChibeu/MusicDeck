@@ -409,17 +409,17 @@
             app:layout_constraintTop_toTopOf="@+id/seekBar"
             app:layout_constraintBottom_toBottomOf="@+id/seekBar" />
 
-        <!-- Cue markers row (shown only when the current track has markers) -->
+        <!-- Cue markers row: floats over the bottom of the album art so it never moves the controls -->
         <HorizontalScrollView
             android:id="@+id/cueMarkersRow"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginBottom="12dp"
             android:visibility="gone"
             android:scrollbars="none"
             android:overScrollMode="never"
-            app:layout_constraintTop_toBottomOf="@+id/seekBar"
-            app:layout_constraintBottom_toTopOf="@+id/layoutControls"
+            android:elevation="6dp"
+            app:layout_constraintBottom_toBottomOf="@+id/artContainer"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent">
 
@@ -441,7 +441,7 @@
             android:gravity="center"
             android:layout_marginTop="12dp"
             android:layout_marginBottom="8dp"
-            app:layout_constraintTop_toBottomOf="@+id/cueMarkersRow"
+            app:layout_constraintTop_toBottomOf="@+id/seekBar"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent">
