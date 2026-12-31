@@ -98,11 +98,13 @@ class ToolsBottomSheetFragment : BottomSheetDialogFragment() {
 
     private fun showSmartPlaylistsDialog() {
         val ctx = context ?: return
-        val existing = com.wayne.musicdeck.data.SmartPlaylistStore.getAll(ctx)
         val container = android.widget.LinearLayout(ctx).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(8))
         }
+        fun render() {
+        container.removeAllViews()
+        val existing = com.wayne.musicdeck.data.SmartPlaylistStore.getAll(ctx)
         if (existing.isEmpty()) {
             container.addView(android.widget.TextView(ctx).apply {
                 text = "No custom smart playlists yet."
@@ -136,7 +138,7 @@ class ToolsBottomSheetFragment : BottomSheetDialogFragment() {
                 setTextColor(android.graphics.Color.parseColor("#F87171"))
                 setPadding(dp(12), dp(6), 0, dp(6))
                 setOnClickListener {
-                    viewModel.deleteCustomSmartPlaylist(item.id)
+                    viewModel.deleteCustomSmartPlaylist(item.id) { render() }
                     android.widget.Toast.makeText(ctx, "Deleted ${item.name}", android.widget.Toast.LENGTH_SHORT).show()
                 }
             })
@@ -148,8 +150,10 @@ class ToolsBottomSheetFragment : BottomSheetDialogFragment() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorNeon))
             setPadding(0, dp(16), 0, dp(8))
-            setOnClickListener { showCreateSmartPlaylistDialog() }
+            setOnClickListener { showCreateSmartPlaylistDialog { render() } }
         })
+        }
+        render()
         val scroll = android.widget.ScrollView(ctx).apply { addView(container) }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
             .setTitle("Smart Playlists")
@@ -158,7 +162,7 @@ class ToolsBottomSheetFragment : BottomSheetDialogFragment() {
             .show()
     }
 
-    private fun showCreateSmartPlaylistDialog() {
+    private fun showCreateSmartPlaylistDialog(onCreated: () -> Unit = {}) {
         val ctx = context ?: return
         val container = android.widget.LinearLayout(ctx).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -214,7 +218,7 @@ class ToolsBottomSheetFragment : BottomSheetDialogFragment() {
                     maxBpm = etMaxBpm.text.toString().toIntOrNull() ?: 0,
                     limit = (etLimit.text.toString().toIntOrNull() ?: 50).coerceIn(1, 500)
                 )
-                viewModel.saveCustomSmartPlaylist(name, rules)
+                viewModel.saveCustomSmartPlaylist(name, rules) { onCreated() }
                 android.widget.Toast.makeText(ctx, "Smart playlist '$name' created", android.widget.Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)

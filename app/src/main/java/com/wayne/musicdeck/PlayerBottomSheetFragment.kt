@@ -2338,7 +2338,19 @@ class PlayerBottomSheetFragment : BottomSheetDialogFragment() {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = (6 * density).toInt() }
                 setOnClickListener {
-                    viewModel.mediaController.value?.seekTo(marker.positionMs)
+                    val player = viewModel.mediaController.value
+                    player?.seekTo(marker.positionMs)
+                    // Update the seek bar and time label at once, also when paused.
+                    _binding?.let { bb ->
+                        val dur = player?.duration ?: 0L
+                        if (dur > 0) {
+                            bb.seekBar.progress = (marker.positionMs.toFloat() / dur * 1000f).toInt().coerceIn(0, 1000)
+                            if (!isWaveformSeeking) {
+                                bb.waveformSeekBar.progress = (marker.positionMs.toFloat() / dur).coerceIn(0f, 1f)
+                            }
+                        }
+                        bb.tvCurrentTime.text = formatTime(marker.positionMs)
+                    }
                     DeckToast.show(binding.root, "Jumped to ${marker.label}", R.drawable.ic_tune)
                 }
                 setOnLongClickListener {

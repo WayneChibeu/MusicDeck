@@ -405,17 +405,23 @@ class MainViewModel(
         }
     }
 
-    fun saveCustomSmartPlaylist(name: String, rules: com.wayne.musicdeck.data.SmartPlaylistRules) {
+    fun saveCustomSmartPlaylist(name: String, rules: com.wayne.musicdeck.data.SmartPlaylistRules, onDone: (() -> Unit)? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             com.wayne.musicdeck.data.SmartPlaylistStore.add(application, name, rules)
-            withContext(Dispatchers.Main) { loadPlaylists() }
+            withContext(Dispatchers.Main) {
+                loadPlaylists()
+                onDone?.invoke()
+            }
         }
     }
 
-    fun deleteCustomSmartPlaylist(id: Long) {
+    fun deleteCustomSmartPlaylist(id: Long, onDone: (() -> Unit)? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             com.wayne.musicdeck.data.SmartPlaylistStore.delete(application, id)
-            withContext(Dispatchers.Main) { loadPlaylists() }
+            withContext(Dispatchers.Main) {
+                loadPlaylists()
+                onDone?.invoke()
+            }
         }
     }
 

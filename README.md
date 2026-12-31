@@ -3,9 +3,7 @@
 A modern, ad-free Android music player powered by the proprietary **DeckAcoustix™ Native C++ DSP Audio Engine** and Jetpack Media3.
 
 ## Download
-[**Download Latest APK (v3.4.3)**](https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.3/MusicDeck-v3.4.3.apk)
-
-> **v3.4.3 uses a new release signing key.** If you installed v3.4.2 or older, uninstall it once, then install v3.4.3. The in-app updater will not install v3.4.3 over the old build. All installs from v3.4.3 onward update normally.
+[**Download Latest APK (v3.4.4)**](https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.4/MusicDeck-v3.4.4.apk)
 
 *Alternatively, view all [Releases](https://github.com/WayneChibeu/MusicDeck/releases).*
 
