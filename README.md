@@ -3,7 +3,9 @@
 A modern, ad-free Android music player powered by the proprietary **DeckAcoustix™ Native C++ DSP Audio Engine** and Jetpack Media3.
 
 ## Download
-[**Download Latest APK (v3.4.2)**](https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.2/MusicDeck-v3.4.2.apk)
+[**Download Latest APK (v3.4.3)**](https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.3/MusicDeck-v3.4.3.apk)
+
+> **v3.4.3 uses a new release signing key.** If you installed v3.4.2 or older, uninstall it once, then install v3.4.3. The in-app updater will not install v3.4.3 over the old build. All installs from v3.4.3 onward update normally.
 
 *Alternatively, view all [Releases](https://github.com/WayneChibeu/MusicDeck/releases).*
 
@@ -94,6 +96,18 @@ git clone https://github.com/WayneChibeu/MusicDeck.git
 # Open in Android Studio, sync Gradle, and assemble release APK
 ./gradlew assembleRelease
 ```
+
+#### Release signing
+Released APKs are built with the `assembleRelease` task and signed with the MusicDeck release key. To sign locally, add a `keystore.properties` file in the project root (ignored by git):
+
+```properties
+storeFile=/absolute/path/to/musicdeck-release.jks
+storePassword=...
+keyAlias=musicdeck
+keyPassword=...
+```
+
+Without `keystore.properties`, a local release build falls back to the debug key. The GitHub workflow fails instead, so CI never publishes a debug-signed APK. The same values are stored as GitHub secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`.
 
 ---
 

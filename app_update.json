@@ -1,9 +1,9 @@
 {
-  "versionName": "3.4.2",
-  "versionCode": 98,
-  "releaseTitle": "MusicDeck v3.4.2",
-  "releaseNotes": "What's new in v3.4.2:\n- The player controls row (Repeat/Shuffle, Previous, Play/Pause, Next, Queue) is back at the same height as v3.3.0.\n- Cue markers now float over the bottom of the album art and no longer push the buttons down.\n- The Mono audio tip check from v3.4.1 is included.",
-  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.2/MusicDeck-v3.4.2.apk",
-  "apkSize": 14818667,
-  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.4.2"
+  "versionName": "3.4.3",
+  "versionCode": 99,
+  "releaseTitle": "MusicDeck v3.4.3",
+  "releaseNotes": "What's new in v3.4.3:\n- MusicDeck now uses its own stable release signing key. This gives a cleaner release pipeline and removes the debug-key fallback from CI.\n- Reinstall once: uninstall v3.4.2 or older, then install v3.4.3. In-app updates will not install over old builds. Updates from v3.4.3 onward work normally.\n- The GitHub build workflow now builds a signed release APK and no longer overwrites the release APK with a debug build.\n- Smaller cleanups: lyrics requests now send the current app version.",
+  "downloadUrl": "https://github.com/WayneChibeu/MusicDeck/releases/download/v3.4.3/MusicDeck-v3.4.3.apk",
+  "apkSize": 7374617,
+  "htmlUrl": "https://github.com/WayneChibeu/MusicDeck/releases/tag/v3.4.3"
 }

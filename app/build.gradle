@@ -19,8 +19,8 @@ android {
         applicationId "com.wayne.musicdeck"
         minSdk 24
         targetSdk 34
-        versionCode 98
-        versionName "3.4.2"
+        versionCode 99
+        versionName "3.4.3"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -50,6 +50,10 @@ android {
     buildTypes {
         release {
             def hasReleaseKeystore = signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()
+            def requireReleaseSigning = (System.getenv("REQUIRE_RELEASE_SIGNING") ?: project.findProperty("requireReleaseSigning") ?: "0").toString() == "1"
+            if (requireReleaseSigning && !hasReleaseKeystore) {
+                throw new GradleException("Release signing keystore is missing. Add keystore.properties or set REQUIRE_RELEASE_SIGNING=0 for a local test build.")
+            }
             signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
             minifyEnabled true
             shrinkResources true
